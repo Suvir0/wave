@@ -1,0 +1,7 @@
+{
+  "name": "Newspaper",
+  "author": "Wave",
+  "light": { "background": "#F6F1E7", "text": "#1B1813", "accent": "#8C2F1B" },
+  "dark": { "background": "#17140F", "text": "#F1EADB", "accent": "#E08A6D" },
+  "settings": { "font": "Serif", "cornerScale": 0, "seekBar": "Straight line", "playerStyle": "Full width" }
+}

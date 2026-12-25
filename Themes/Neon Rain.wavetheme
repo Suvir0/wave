@@ -1,0 +1,13 @@
+{
+  "name": "Neon Rain",
+  "author": "Wave",
+  "dark": {
+    "background": "#0B0716",
+    "backgroundEnd": "#1A0B2E",
+    "text": "#F3EDFF",
+    "accent": "#FF4FA3",
+    "surface": "#1C1230",
+    "sidebar": "#100A1F"
+  },
+  "settings": { "font": "Rounded", "cornerScale": 1.5, "lyricAccent": true }
+}
