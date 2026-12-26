@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import WaveCore
 
-/// Fills words in as they're sung. The whole line is handed to Core Animation once, and then Wave does no work until the next one.
+/// Fills words in as they're sung. Each line is set up once, and then a `Ticker` only moves its time along.
 struct SungLayers: NSViewRepresentable {
     struct Word: Equatable { var text: String, start: Double, end: Double, rect: CGRect, base: CGPoint }
     struct Content: Equatable { var words: [Word], font: NSFont, tracking: CGFloat, dim: Double, lift: CGFloat, rate: Float, look: Int, accent: Bool }
@@ -13,13 +13,14 @@ struct SungLayers: NSViewRepresentable {
     final class Board: NSView {
         private var content: Content?, clock: Player.Clock?, offset = 0.0
         private let root = CALayer()
+        private lazy var ticker = Ticker(self) { [weak self] in self?.sync() }
         /// Core Animation reads a start of zero as "now", so songs begin a little later than that.
         private static let zero = 1000.0
         init() { super.init(frame: .zero); wantsLayer = true; layer?.masksToBounds = false; layer?.addSublayer(root); root.anchorPoint = .zero }
         required init?(coder: NSCoder) { nil }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func layout() { super.layout(); if bounds.size != root.bounds.size { build() } }
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { build() } }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { build() }; ticker.moved() }
         override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); build() }
         override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); build() }
 
@@ -28,14 +29,13 @@ struct SungLayers: NSViewRepresentable {
             content = c; clock = k; offset = o
             if new { build() } else if moved { sync() }
         }
-        /// Inside `root`, time is the song's own time.
+        /// Inside `root`, time is the song's own time. It stands still between ticks.
         private func sync() {
-            guard let clock else { return }
+            guard let clock, let content else { return }
+            let now = clock.heard(at: .now) + offset, waits = content.words.first.map { now < $0.start - 0.1 } ?? true, over = content.words.last.map { now > $0.end } ?? true
+            ticker.rate = !clock.isPlaying || over ? 0 : waits ? 15 : Double(content.rate)
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            root.speed = 1; root.timeOffset = 0; root.beginTime = 0
-            let now = layer?.convertTime(CACurrentMediaTime(), from: nil) ?? CACurrentMediaTime()
-            root.timeOffset = clock.position(at: .now) + offset + Self.zero
-            if clock.isPlaying { root.beginTime = now } else { root.speed = 0 }
+            root.speed = 0; root.timeOffset = now + Self.zero
             CATransaction.commit()
         }
         private func build() {
@@ -55,7 +55,7 @@ struct SungLayers: NSViewRepresentable {
                 let length = max(0.02, w.end - w.start), at = w.start + Self.zero
                 func add(_ l: CALayer, _ key: String, _ from: Double, _ to: Double, _ ease: CAMediaTimingFunction) {
                     let a = CABasicAnimation(keyPath: key); a.fromValue = from; a.toValue = to; a.beginTime = at; a.duration = length; a.timingFunction = ease
-                    a.fillMode = .both; a.isRemovedOnCompletion = false; a.preferredFrameRateRange = .init(minimum: min(20, c.rate), maximum: c.rate, preferred: c.rate); l.add(a, forKey: key)
+                    a.fillMode = .both; a.isRemovedOnCompletion = false; l.add(a, forKey: key)
                 }
                 // A soft edge a few letters wide moves across the word.
                 let edge = min(w.rect.height * 0.45, max(w.rect.width, 1)), mask = CAGradientLayer(), wide = size.width + edge

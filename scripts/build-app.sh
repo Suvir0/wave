@@ -11,6 +11,7 @@ app=dist/Wave.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c "$config" --show-bin-path)/Wave" "$app/Contents/MacOS/Wave"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 # The client ID identifies Wave to Tidal. It isn't a secret.
 [[ -f Config.local.json ]] && cp Config.local.json "$app/Contents/Resources/Config.local.json"
 codesign --force --sign - "$app"

@@ -15,6 +15,17 @@ public final class TidalAppEngine: PlaybackEngine {
     public var rests = true { didSet { if rests != oldValue { rest() } } }
     private func rest() { if socket != nil { evaluate(Bridge.rest(rests && running?.isActive != true)) } }
     public func quitPlayer() { running?.terminate() }
+    public var inIsland = false
+    private let islandKey = "tidalOutOfIslandPID"
+    /// Remembered by process, so a Tidal that was opened some other way isn't mistaken for one Wave set up.
+    public var islandNeedsRestart: Bool {
+        guard let running else { return false }
+        return (UserDefaults.standard.integer(forKey: islandKey) == Int(running.processIdentifier)) == inIsland
+    }
+    /// Tidal reports every song to macOS, and drawing it in the Dynamic Island can slow the whole Mac. These switches stop the reports.
+    nonisolated static func arguments(port: Int, inIsland: Bool) -> [String] {
+        ["--remote-debugging-port=\(port)", "--remote-debugging-address=127.0.0.1"] + (inIsland ? [] : ["--disable-features=HardwareMediaKeyHandling,MediaSessionService"])
+    }
     private var windowWatchers: [Task<Void, Never>] = []
     private final class Wants { var playing = true }
     private let wants = Wants()
@@ -53,9 +64,13 @@ public final class TidalAppEngine: PlaybackEngine {
     private func launch(_ app: URL) async {
         guard let port = Self.freePort() else { status = .failed("Couldn't find a free local port."); return }
         let config = NSWorkspace.OpenConfiguration()
-        config.arguments = ["--remote-debugging-port=\(port)", "--remote-debugging-address=127.0.0.1"]
+        config.arguments = Self.arguments(port: port, inIsland: inIsland)
         config.activates = false; config.hides = true; config.addsToRecentItems = false
-        do { _ = try await NSWorkspace.shared.openApplication(at: app, configuration: config) }
+        let hidesFromIsland = !inIsland
+        do {
+            let opened = try await NSWorkspace.shared.openApplication(at: app, configuration: config)
+            UserDefaults.standard.set(hidesFromIsland ? Int(opened.processIdentifier) : 0, forKey: islandKey)
+        }
         catch { status = .failed("Tidal couldn't be opened."); return }
         UserDefaults.standard.set(port, forKey: portKey)
         for _ in 0..<60 {

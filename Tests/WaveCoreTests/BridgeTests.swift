@@ -21,6 +21,12 @@ import Testing
         #expect(!s.isPlaying)
         #expect(throws: (any Error).self) { try BridgeDecoder.apply(Data("nope".utf8), to: &s) }
     }
+    @Test func keepsTidalOutOfTheIslandUnlessAsked() {
+        let off = TidalAppEngine.arguments(port: 5, inIsland: false), on = TidalAppEngine.arguments(port: 5, inIsland: true)
+        #expect(off.contains { $0.hasPrefix("--disable-features=") && $0.contains("MediaSessionService") })
+        #expect(on == ["--remote-debugging-port=5", "--remote-debugging-address=127.0.0.1"])
+        #expect(!Preferences().inIsland)
+    }
     @Test func findsAPort() { #expect((TidalAppEngine.freePort() ?? 0) > 1023) }
 }
 

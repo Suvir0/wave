@@ -9,6 +9,8 @@ public final class MockEngine: PlaybackEngine {
     public var isLiked: (Track) -> Bool = { _ in false }
     public var rests = true
     public func quitPlayer() {}
+    public var inIsland = false
+    public var islandNeedsRestart: Bool { false }
     public private(set) var state = PlayerSnapshot()
     private var timer: Task<Void, Never>?
     private var counter = 0

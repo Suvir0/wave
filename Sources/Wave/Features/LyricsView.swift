@@ -8,6 +8,7 @@ struct LyricsView: View {
     init(size: CGFloat, inset: CGFloat = 120) { base = size; self.inset = inset }
     private var size: CGFloat { base * (base < 25 ? model.prefs.lyricSideScale : model.prefs.lyricScale) }
     @State private var isSeen = true
+    @State private var hovering = false
     var inset: CGFloat = 120
     @State private var current: Int?
     /// False once every word of the line has been sung, so nothing animates during a break.
@@ -27,7 +28,7 @@ struct LyricsView: View {
                         if !lyrics.isSynced { Text("These lyrics aren't synced").font(.ui(size: 12)).foregroundStyle(Color.inkSoft) }
                         ForEach(lyrics.lines) { line in
                             LyricLineView(line: line.shown(words: p.lyricWords), place: place(line.id, lyrics), blurs: blurs, sings: singing && line.id == current, size: size, still: reduceMotion || !p.animates).id(line.id)
-                                .contextMenu { Button("Share Lyrics…") { model.shareLyrics(from: line.id) }; Button("Copy Line") { Share.copy(line.text) } }
+                                .contextMenu { Button("Share Lyrics…") { model.shareLyrics(from: line.id) }; Button("Copy Line") { Share.copy(line.text) }; if lyrics.isSynced { Divider(); Button("Show Lyrics Sooner") { model.songTiming += 0.1 }; Button("Show Lyrics Later") { model.songTiming -= 0.1 } } }
                         }
                     }.padding(.vertical, inset)
                 }
@@ -40,8 +41,10 @@ struct LyricsView: View {
                 .onChange(of: follows) { if follows { center(proxy, animated: true) } }
             }
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14), .init(color: .black, location: 0.82), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .overlay(alignment: .bottomTrailing) { if lyrics.isSynced, base >= 25 { SongTiming().opacity(hovering ? 1 : 0).allowsHitTesting(hovering).padding(.bottom, 14).animation(.easeOut(duration: 0.15), value: hovering) } }
+            .onHover { hovering = $0 }
             .background { SeenReader(isSeen: $isSeen) }
-            .task(id: Moment(clock: model.player.clock, song: model.player.current?.id, offset: model.prefs.lyricOffset, words: model.prefs.lyricWords, seen: isSeen)) { if isSeen { await follow(lyrics) } }
+            .task(id: Moment(clock: model.player.clock, song: model.player.current?.id, offset: model.lyricShift, words: model.prefs.lyricWords, seen: isSeen)) { if isSeen { await follow(lyrics) } }
             .id(model.player.current?.id)
         } else if model.isFindingLyrics {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Finding lyrics")
@@ -62,12 +65,25 @@ struct LyricsView: View {
         await model.follow(lyrics) { line, sings in if line != current { current = line }; if sings != singing { singing = sings } }
     }
 }
+/// Nudges this song's lyrics. Sits above them in the side panel, and appears under the pointer in the full window.
+struct SongTiming: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let t = model.songTiming
+        HStack(spacing: 0) {
+            IconButton(symbol: "minus", label: "Show this song's lyrics later", size: 11) { model.songTiming -= 0.1 }
+            Button { model.songTiming = 0 } label: { Text(t == 0 ? "Lyrics timing" : String(format: "%.1f s %@", abs(t), t > 0 ? "sooner" : "later")).font(.ui(size: 11, weight: .medium)).monospacedDigit().frame(width: 84) }
+                .buttonStyle(.plain).disabled(t == 0).help(t == 0 ? "" : "Back to normal")
+            IconButton(symbol: "plus", label: "Show this song's lyrics sooner", size: 11) { model.songTiming += 0.1 }
+        }.padding(.horizontal, 3).surface(.capsule, heavy: true)
+    }
+}
 extension AppModel {
     /// Reports the line being sung. Sleeps until the next one is due instead of checking many times a second.
     func follow(_ lyrics: Lyrics, _ show: (Int?, Bool) -> Void) async {
-        let lead = 0.2 + prefs.lyricOffset // The line moves into place just before it's sung.
+        let lead = 0.2 + lyricShift // The line moves into place just before it's sung.
         while !Task.isCancelled {
-            let now = player.position(at: .now) + lead, index = lyrics.index(at: now)
+            let now = player.heard(at: .now) + lead, index = lyrics.index(at: now)
             let last = index.flatMap { lyrics.lines[$0].words.last?.end }.map { $0 + 0.3 } // `now` runs ahead.
             let sings = prefs.lyricWords && last.map { now < $0 } ?? false
             show(index, sings)
@@ -90,7 +106,7 @@ struct LiveLyric<C: View>: View {
         func at(_ i: Int) -> LyricLine? { lines.indices.contains(i) ? lines[i].shown(words: model.prefs.lyricWords) : nil }
         return content(current.flatMap(at), at((current ?? -1) + 1), singing)
             .background { SeenReader(isSeen: $isSeen) }
-            .task(id: Moment(clock: model.player.clock, lyrics: model.lyrics, offset: model.prefs.lyricOffset, words: model.prefs.lyricWords, seen: isSeen)) {
+            .task(id: Moment(clock: model.player.clock, lyrics: model.lyrics, offset: model.lyricShift, words: model.prefs.lyricWords, seen: isSeen)) {
                 guard isSeen else { return }
                 guard let l = model.lyrics else { current = nil; singing = false; return }
                 await model.follow(l) { line, sings in if line != current { current = line }; if sings != singing { singing = sings } }
@@ -106,13 +122,13 @@ private struct SungWords: ViewModifier {
         Group {
             if sings, !drawn {
                 // Scripts that need several fonts at once are left to SwiftUI, a frame at a time.
-                TimelineView(.animation(minimumInterval: 1 / 30, paused: !model.player.isPlaying)) { t in styled(content, model.player.position(at: t.date) + p.lyricOffset) }
+                TimelineView(.periodic(from: .now, by: model.player.isPlaying ? 1 / 30 : 3600)) { t in styled(content, model.player.heard(at: t.date) + model.lyricShift) }
             } else { styled(content, isAhead ? -.infinity : .infinity).opacity(drawn ? 0 : 1) }
         }
         .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
             if drawn, let text = layouts.first {
                 GeometryReader { geo in
-                    SungLayers(content: .init(words: Self.words(line, text.layout, geo[text.origin]), font: font, tracking: -size * 0.015, dim: p.lyricDim, lift: lift, rate: model.pace.words, look: Look.current.version, accent: p.lyricAccent), clock: model.player.clock, offset: p.lyricOffset)
+                    SungLayers(content: .init(words: Self.words(line, text.layout, geo[text.origin]), font: font, tracking: -size * 0.015, dim: p.lyricDim, lift: lift, rate: model.pace.words, look: Look.current.version, accent: p.lyricAccent), clock: model.player.clock, offset: model.lyricShift)
                 }.allowsHitTesting(false).accessibilityHidden(true)
             }
         }
@@ -172,7 +188,7 @@ struct LyricLineView: View {
         }
         .allowsHitTesting(line.time != nil).accessibilityRemoveTraits(line.time == nil ? .isButton : [])
     }
-    private func seek(_ t: TimeInterval) { model.engine.seek(to: max(0, t - model.prefs.lyricOffset)) }
+    private func seek(_ t: TimeInterval) { model.engine.seek(to: max(0, t - model.lyricShift)) }
     /// When the word at a point in the text is sung.
     private static func word(at p: CGPoint, in layout: Text.Layout) -> TimeInterval? {
         for row in layout { for run in row { if let w = run[Sung.self], run.typographicBounds.rect.contains(p) { return w.start } } }
