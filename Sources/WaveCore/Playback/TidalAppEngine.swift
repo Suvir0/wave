@@ -89,12 +89,16 @@ public final class TidalAppEngine: PlaybackEngine {
     }
     private nonisolated static func socket_() -> Int32 { Darwin.socket(AF_INET, SOCK_STREAM, 0) }
 
+    nonisolated static func isTidal(_ page: String) -> Bool {
+        guard let host = URL(string: page)?.host()?.lowercased() else { return false }
+        return host == "tidal.com" || host.hasSuffix(".tidal.com")
+    }
     private struct Target: Decodable { var type: String, url: String, webSocketDebuggerUrl: String? }
     /// The control address of Tidal's own page. Anything else on the port is ignored.
     private func page(port: Int) async -> URL? {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/json")!); request.timeoutInterval = 2
         guard let (data, _) = try? await session.data(for: request), let targets = try? JSONDecoder().decode([Target].self, from: data) else { return nil }
-        return targets.first { $0.type == "page" && URL(string: $0.url)?.host()?.hasSuffix("tidal.com") == true }?.webSocketDebuggerUrl.flatMap(URL.init)
+        return targets.first { $0.type == "page" && Self.isTidal($0.url) }?.webSocketDebuggerUrl.flatMap(URL.init)
     }
 
     private func connect(_ url: URL) async {
@@ -117,6 +121,12 @@ public final class TidalAppEngine: PlaybackEngine {
             }
             if !Task.isCancelled { self?.lostConnection() }
         }
+        // The bridge reports as soon as it finds Tidal's player. If it never does, say so instead of connecting forever.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(45))
+            guard let self, socket === ws, status == .connecting else { return }
+            status = .failed("Wave can't find Tidal's player. If Tidal was just updated, Wave may need an update too.")
+        }
     }
     private func watchWindow() {
         guard windowWatchers.isEmpty else { return }
@@ -129,7 +139,8 @@ public final class TidalAppEngine: PlaybackEngine {
         }
     }
     private func lostConnection() {
-        state.isPlaying = false; guess = Guess(); onSnapshot?(state)
+        let at = state.position(at: .now)
+        state.isPlaying = false; state.position = at; state.positionDate = .now; guess = Guess(); onSnapshot?(state)
         status = .failed("Tidal closed. Reopen it to keep listening.")
     }
     private func receive(_ text: String) {

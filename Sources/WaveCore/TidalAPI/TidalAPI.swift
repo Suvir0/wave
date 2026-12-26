@@ -141,7 +141,7 @@ public actor TidalAPI {
         _ = try await send("PATCH", "playlists/\(Self.escape(id))", body: ["data": ["id": id, "type": "playlists", "attributes": ["name": name]]])
     }
     public func deletePlaylist(_ id: String) async throws { _ = try await send("DELETE", "playlists/\(Self.escape(id))") }
-    /// Throws `.duplicate` without adding anything if a song is already there, unless `allowDuplicates`.
+    /// Throws `.duplicate` if a song is already there, unless `allowDuplicates`. Goes 20 songs at a time, so earlier groups may have been added by then.
     public func add(_ tracks: [String], toPlaylist id: String, allowDuplicates: Bool = false) async throws {
         for start in stride(from: 0, to: tracks.count, by: 20) {
             let part = tracks[start..<min(start + 20, tracks.count)].map { ["id": $0, "type": "tracks"] }

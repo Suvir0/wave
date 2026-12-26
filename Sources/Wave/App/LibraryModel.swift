@@ -10,7 +10,8 @@ extension AppModel {
     static func clientID() -> String? {
         struct Config: Decodable { var tidalClientID: String }
         guard let url = Bundle.main.url(forResource: "Config.local", withExtension: "json"), let data = try? Data(contentsOf: url),
-              let id = (try? JSONDecoder().decode(Config.self, from: data))?.tidalClientID.trimmingCharacters(in: .whitespaces), !id.isEmpty else { return nil }
+              let id = (try? JSONDecoder().decode(Config.self, from: data))?.tidalClientID.trimmingCharacters(in: .whitespacesAndNewlines),
+              !id.isEmpty, !id.contains(" ") else { return nil } // The example file's "your client ID" has spaces; real ones don't.
         return id
     }
 
@@ -30,7 +31,7 @@ extension AppModel {
         }
     }
     func disconnectLibrary() {
-        libraryTask?.cancel(); library = Library(); contents = [:]; found = nil; path = []; account = .signedOut; Self.forgetSaved()
+        libraryTask?.cancel(); isLoadingLibrary = false; library = Library(); likedReleases = [:]; contents = [:]; found = nil; path = []; account = .signedOut; Self.forgetSaved()
         Task { await auth?.signOut(); await api?.forgetAccount() }
     }
     /// Shows a problem, and returns to the connect screen if the sign-in ended.
@@ -100,8 +101,9 @@ extension AppModel {
         Contents(tracks: SampleLibrary.tracks(in: c).enumerated().map { n, t in var t = t; t.entryID = "\(n)"; return t }, isLoading: false)
     }
     func load(_ c: WaveCore.Collection, again: Bool = false) async {
-        guard !isSample, let api else { return }
+        guard !isSample else { return }
         let key = Self.key(c)
+        guard let api else { contents[key] = Contents(isLoading: false, error: TidalAuthError.signedOut.errorDescription); return }
         if let running = loads[key] { await running.value; return }
         if let have = contents[key], have.error == nil, !have.isLoading, !again { return }
         let task = Task {
@@ -114,7 +116,11 @@ extension AppModel {
                     await sink.add(new); if !quiet { await self.append(new, to: key) }
                 }
                 contents[key] = Contents(tracks: sink.items, isLoading: false)
-            } catch { contents[key]?.isLoading = false; if !quiet { contents[key]?.error = Self.explain(error) }; if error as? TidalAuthError == .signedOut { report(error) } }
+            } catch {
+                contents[key]?.isLoading = false; if !quiet { contents[key]?.error = Self.explain(error) }
+                // Signing out clears every page, and one with nothing noted looks as if it's still loading.
+                if error as? TidalAuthError == .signedOut { report(error); contents[key] = Contents(isLoading: false, error: Self.explain(error)) }
+            }
         }
         loads[key] = task; await task.value; loads[key] = nil
     }
@@ -125,14 +131,15 @@ extension AppModel {
         return Contents(tracks: library.tracks.filter { $0.artist == a.name }, albums: library.albums.filter { $0.subtitle == a.name }, artist: a, isLoading: false)
     }
     func load(_ a: Artist) async {
-        guard !isSample, let api else { return }
+        guard !isSample else { return }
         let key = "artist/\(a.id)"
+        guard let api else { contents[key] = Contents(isLoading: false, error: TidalAuthError.signedOut.errorDescription); return }
         if let have = contents[key], have.error == nil, !have.isLoading { return }
         contents[key] = Contents()
         do {
             async let detail = api.artist(a.id), tracks = api.topTracks(of: a.id), albums = api.albums(of: a.id)
             contents[key] = try await Contents(tracks: tracks, albums: albums, artist: detail, isLoading: false)
-        } catch { contents[key] = Contents(isLoading: false, error: Self.explain(error)); if error as? TidalAuthError == .signedOut { report(error) } }
+        } catch { if error as? TidalAuthError == .signedOut { report(error) }; contents[key] = Contents(isLoading: false, error: Self.explain(error)) }
     }
 
     // MARK: Playing

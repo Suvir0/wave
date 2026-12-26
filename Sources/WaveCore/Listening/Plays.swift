@@ -79,7 +79,10 @@ public struct ListeningStats: Sendable, Equatable {
         var names: [String: String] = [:]
         func artistKey(_ t: Track) -> String { t.artistID ?? t.artist }
         for p in plays { let k = artistKey(p.track); if let n = names[k], n.count <= p.track.artist.count { continue }; names[k] = p.track.artist }
-        songs = Self.top(plays, by: { "\($0.isrc ?? $0.id)" }) { $0 }
+        // The player often leaves out a song's recording ID, so one play that has it speaks for the others.
+        var codes: [String: String] = [:]
+        for p in plays { if let c = p.track.isrc { codes[p.track.id] = c } }
+        songs = Self.top(plays, by: { codes[$0.id] ?? $0.id }) { $0 }
         artists = Self.top(plays, by: artistKey) { Artist(id: artistKey($0), name: names[artistKey($0)] ?? $0.artist, artwork: $0.artwork) }
         albums = Self.top(plays.filter { $0.track.albumID != nil && !$0.track.album.isEmpty }, by: { $0.albumID! }) { t in
             Collection(id: t.albumID!, kind: .album, title: t.album, subtitle: names[artistKey(t)] ?? t.artist, artwork: t.artwork)

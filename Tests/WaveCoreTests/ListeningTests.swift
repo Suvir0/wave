@@ -69,6 +69,15 @@ private let zero = Date(timeIntervalSince1970: 1_800_000_000)
 }
 
 @Suite struct LocalTests {
+    @Test func symbolTitlesAreNotRepeats() {
+        #expect(Duplicates.find([song("1", "+"), song("2", "÷"), song("3", "( )")]).isEmpty)
+        #expect(Duplicates.find([song("1", "+"), song("2", "+")]).count == 1)
+    }
+    @Test func aSongCountsOnceWithOrWithoutItsCode() {
+        let plays = [song("1", isrc: "X"), song("1"), song("2", isrc: "X")].map { Play(date: zero, seconds: 100, track: $0) }
+        let s = ListeningStats(plays, .all, now: zero)
+        #expect(s.songCount == 1 && s.songs.first?.plays == 3)
+    }
     @Test func foldersPinsAndQueues() throws {
         var l = LocalLibrary(); let p = ["a", "b", "c"].map { Collection(id: $0, kind: .playlist, title: $0, subtitle: "") }
         l.folders = [.init(name: "One"), .init(name: "Two")]

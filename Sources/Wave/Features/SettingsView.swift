@@ -36,7 +36,7 @@ struct SettingsView: View {
             }
         }
     }
-    @State private var page: Page = ProcessInfo.processInfo.arguments.firstIndex(of: "--settings").flatMap { i in Page.allCases.first { "\($0)" == ProcessInfo.processInfo.arguments[i + 1] } } ?? .themes
+    @State private var page: Page = ProcessInfo.processInfo.arguments.firstIndex(of: "--settings").flatMap { i in Page.allCases.first { "\($0)" == ProcessInfo.processInfo.arguments.dropFirst(i + 1).first } } ?? .themes
     @State private var search = ""
     @State private var asks = false
     @State private var asksReset = false

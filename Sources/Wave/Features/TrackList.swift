@@ -150,6 +150,7 @@ final class SongListView: NSView {
         if let i = dragged {
             dragged = nil
             if let r = rows[i] { r.layer?.zPosition = 0; r.setFrameOrigin(.init(x: 0, y: CGFloat(i) * rowHeight)) }
+            guard content.tracks.indices.contains(i) else { return layoutRows() } // The list got shorter while dragging.
             let to = min(max(0, i + Int(((p.y - start.at.y) / rowHeight).rounded())), content.tracks.count - 1)
             if to != i, let list = content.playlist, let entry = content.tracks[i].entryID { model.move(entry: entry, onto: content.tracks[to], in: list) }
             layoutRows(); mark(); hover(at: e.locationInWindow)

@@ -30,7 +30,30 @@ import Testing
     @Test func findsAPort() { #expect((TidalAppEngine.freePort() ?? 0) > 1023) }
 }
 
+@Test func onlyTidalsOwnPagesAreControlled() {
+    for good in ["https://desktop.tidal.com/", "https://tidal.com/x", "https://LISTEN.tidal.com"] { #expect(TidalAppEngine.isTidal(good)) }
+    for bad in ["https://eviltidal.com", "https://tidal.com.evil.net", "file:///tidal.com", ""] { #expect(!TidalAppEngine.isTidal(bad)) }
+}
+
 @Suite struct LRCLIBTests {
+    @Test func triesTheWholeArtistName() async {
+        let log = Log(), song = Track(id: "1", title: "T", artist: "Tyler, The Creator", album: "A", duration: 100)
+        let source = LRCLIB(session: StubProtocol.session { r, _ in
+            let who = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "artist_name" }!.value!
+            log.add(who); return who == "Tyler" ? (404, [:], "{}") : (200, [:], #"{"syncedLyrics":"[00:01.00]hi"}"#)
+        })
+        #expect(await source.lyrics(for: song)?.lines.first?.text == "hi")
+        _ = await source.lyrics(for: song)
+        #expect(log.all == ["Tyler", "Tyler, The Creator"]) // The second time comes from memory.
+    }
+    @Test func aRefusalIsNotRemembered() async {
+        let log = Log(), song = Track(id: "1", title: "T", artist: "X", duration: 100)
+        let source = LRCLIB(session: StubProtocol.session { _, _ in log.add("x"); return (500, [:], "") })
+        _ = await source.lyrics(for: song); _ = await source.lyrics(for: song); #expect(log.all.count == 2)
+    }
+    @Test func brokenTimingFallsBackToPlain() throws {
+        #expect(try LRCLIB.decode(Data(#"{"plainLyrics":"a","syncedLyrics":"no stamps"}"#.utf8))?.lines.first?.text == "a")
+    }
     @Test func requestIsPrivateAndEscaped() {
         let r = LRCLIB.request(for: Track(id: "1", title: "A + B & C", artist: "X, Y", album: "Z", duration: 199.6))
         #expect(r.url!.query(percentEncoded: true) == "track_name=A%20%2B%20B%20%26%20C&artist_name=X&album_name=Z&duration=200")
