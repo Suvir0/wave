@@ -61,7 +61,7 @@ struct SidePanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(panel == .lyrics ? "Lyrics" : "Queue").font(.ui(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer(); if panel == .queue { SavedQueuesMenu() }; IconButton(symbol: "xmark", label: "Close", size: 12) { model.panel = nil }
+                Spacer(); if panel == .queue { SavedQueuesMenu() } else if model.lyrics?.isSynced == true { SongTiming() }; IconButton(symbol: "xmark", label: "Close", size: 12) { model.panel = nil }
             }.padding(.leading, 18).padding(.trailing, 10).padding(.top, 12)
             if panel == .lyrics { LyricsView(size: 21, inset: 50).padding(.horizontal, 18) } else { QueueView().padding(.horizontal, 4) }
         }

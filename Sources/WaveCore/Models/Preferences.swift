@@ -3,7 +3,7 @@ import Foundation
 /// Everything that can be customized. Saved as one piece; settings added in later versions start at their default.
 public struct Preferences: Codable, Equatable, Sendable {
     public enum Glass: String, Codable, Sendable, CaseIterable { case clear = "Clear", frosted = "Frosted", solid = "Solid" }
-    public enum SeekBar: String, Codable, Sendable, CaseIterable { case wave = "Wave", calm = "Calm wave", line = "Straight line" }
+    public enum SeekBar: String, Codable, Sendable, CaseIterable { case wave = "Wave", calm = "Calm wave", line = "Straight line", waveform = "Waveform" }
     public enum StartPage: String, Codable, Sendable, CaseIterable { case home = "Home", search = "Search", songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists", stats = "Stats" }
     public enum DiscordStatus: String, Codable, Sendable, CaseIterable { case song = "Song", artist = "Artist", app = "App name" }
 
@@ -31,7 +31,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public enum ClockStyle: String, Codable, Sendable, CaseIterable { case system = "Mac's setting", twelve = "12-hour", day = "24-hour" }
     public enum Power: String, Codable, Sendable, CaseIterable { case smooth = "Smoothest", balanced = "Balanced", saver = "Power saver" }
     /// The buttons at the end of the player.
-    public enum PlayerButton: String, Codable, Sendable, CaseIterable { case like = "Like", lyrics = "Lyrics", queue = "Queue", sleep = "Sleep timer", share = "Share", volume = "Volume", mini = "Mini player", ambient = "Ambient mode", floating = "Floating lyrics" }
+    public enum PlayerButton: String, Codable, Sendable, CaseIterable { case like = "Like", lyrics = "Lyrics", queue = "Queue", sleep = "Sleep timer", share = "Share", volume = "Volume", speakers = "Speakers", mini = "Mini player", ambient = "Ambient mode", floating = "Floating lyrics" }
     public enum SidebarItem: String, Codable, Sendable, CaseIterable { case home = "Home", search = "Search", songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists", stats = "Stats" }
     public enum HomeSection: String, Codable, Sendable, CaseIterable { case tiles = "Playlist shortcuts", pins = "Pinned", mixes = "Made for you", recent = "Recently played", added = "Recently added" }
 
@@ -67,6 +67,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var playerModes = false, playerTimes = true
     public var buttonOrder = PlayerButton.allCases.map(\.rawValue), buttonsHidden = [PlayerButton.mini, .ambient, .floating].map(\.rawValue)
     public var seekBar = SeekBar.wave, seekThickness = 2.5, seekSpeed = 1.0, seekKnob = true
+    /// Wave may measure how loud Tidal is. A theme can pick the style but never turn this on.
+    public var measuresWaveform = false
     public var showsQuality = true, showsRemaining = false, showsVolume = false
     public var smartShuffle = true, sleepFades = true
     public var volumeStep = 5.0, skipSeconds = 10.0, spacePlays = true
@@ -80,6 +82,10 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var lyricBlur = 1.0, lyricDim = 0.3, lyricPosition = 0.38
     /// Seconds. Above zero shows lyrics earlier.
     public var lyricOffset = 0.0
+    /// Extra correction for each speaker, by its ID.
+    public var speakerTiming: [String: Double] = [:]
+    /// Extra correction for each song's lyrics, by its ID.
+    public var songTiming: [String: Double] = [:]
     // Outside the main window
     public var menuBar = true, menuBarText = MenuBarText.none
     public var songPopup = true, popupCorner = Corner.topRight, popupSeconds = 4.0
@@ -94,7 +100,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var glides = true
     public var glideDistance = 40.0
     // Resources
-    public var power = Power.balanced, savesOnBattery = true, restsTidal = true, coverMemory = 64.0, quitsTidal = false
+    public var power = Power.balanced, savesOnBattery = true, restsTidal = true, inIsland = false, coverMemory = 64.0, quitsTidal = false
     // Discord
     public var discordOn = false
     public var discordID = ""
@@ -110,7 +116,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         "seekBar", "seekThickness", "seekSpeed", "seekKnob", "showsQuality", "showsRemaining", "showsVolume", "stageCover", "stageCoverRight", "stageRound", "stageText", "stageAlbum", "stageShrinks", "stageBackdrop",
         "lyricScale", "lyricSideScale", "lyricFace", "lyricWeight", "lyricAlign", "lyricSpacing", "lyricWords", "lyricLift", "lyricAccent", "lyricBlur", "lyricDim", "lyricPosition"]
     /// Personal things that a reset or an imported settings file leaves alone.
-    public static let personalKeys: Set<String> = ["hotKeys", "keepsStats", "lastFM", "discordOn", "discordID", "discordStatus", "discordCover", "discordAlbum", "discordTime", "discordLink"]
+    public static let personalKeys: Set<String> = ["hotKeys", "measuresWaveform", "speakerTiming", "songTiming", "keepsStats", "lastFM", "discordOn", "discordID", "discordStatus", "discordCover", "discordAlbum", "discordTime", "discordLink"]
     /// How far each number can go, for the sliders and for files made by hand.
     public static let ranges: [WritableKeyPath<Self, Double> & Sendable: ClosedRange<Double>] = [\.glowAmount: 0...1.4, \.pictureDim: 0...0.95, \.pictureBlur: 0...1, \.glassTint: 0...2, \.cornerScale: 0...2.4, \.cardWidth: 110...300, \.textScale: 0.85...1.25, \.animationSpeed: 0.5...2.5,
         \.sidebarRow: 24...44, \.tileCount: 2...16, \.shelfCount: 5...40, \.rowHeight: 34...84, \.playerWidth: 640...1600, \.playerHeight: 52...84, \.seekThickness: 1.5...6, \.seekSpeed: 0.25...3, \.volumeStep: 1...20, \.skipSeconds: 5...60,
@@ -118,6 +124,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         \.popupSeconds: 2...12, \.floatingScale: 0.7...1.8, \.ambientScale: 0.7...1.3, \.miniSize: 220...420, \.glideDistance: 15...100, \.coverMemory: 24...256]
     private mutating func tidy() {
         for (k, r) in Self.ranges { self[keyPath: k] = min(max(self[keyPath: k], r.lowerBound), r.upperBound) }
+        speakerTiming = speakerTiming.mapValues { min(max($0, -3), 3) }; songTiming = songTiming.mapValues { min(max($0, -3), 3) }
         // Lists keep only names this version knows, each once, with anything new at the end.
         func full<T: RawRepresentable & CaseIterable>(_ l: [String], _: T.Type) -> [String] where T.RawValue == String { let all = T.allCases.map(\.rawValue); var seen = Set<String>(); let have = l.filter { all.contains($0) && seen.insert($0).inserted }; return have + all.filter { !seen.contains($0) } }
         sidebarOrder = full(sidebarOrder, SidebarItem.self); homeOrder = full(homeOrder, HomeSection.self); buttonOrder = full(buttonOrder, PlayerButton.self)

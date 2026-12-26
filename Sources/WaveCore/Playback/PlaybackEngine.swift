@@ -46,6 +46,10 @@ public protocol PlaybackEngine: AnyObject {
     var isLiked: (Track) -> Bool { get set }
     /// Whether the player's own window may stop drawing while it isn't in front.
     var rests: Bool { get set }
+    /// Whether macOS may show the player in its own playing controls. Read when the player opens.
+    var inIsland: Bool { get set }
+    /// The player is open with the other choice for `inIsland`, so it has to restart first.
+    var islandNeedsRestart: Bool { get }
     func start() async
     func stop()
     /// Closes the app that plays the music.

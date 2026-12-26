@@ -61,7 +61,7 @@ struct ShareStudio: View {
                     ZStack {
                         if let content {
                             let shown = with(content)
-                            TimelineView(.animation(minimumInterval: 1 / 30, paused: !moves || progress != nil)) { t in PosterView(content: shown, style: style, time: moves ? max(0, t.date.timeIntervalSince(began)).truncatingRemainder(dividingBy: length(shown)) : nil) }.clipShape(.rect(cornerRadius: 10 / scale)).shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+                            TimelineView(.periodic(from: .now, by: moves && progress == nil ? 1 / 30 : 3600)) { t in PosterView(content: shown, style: style, time: moves ? max(0, t.date.timeIntervalSince(began)).truncatingRemainder(dividingBy: length(shown)) : nil) }.clipShape(.rect(cornerRadius: 10 / scale)).shadow(color: .black.opacity(0.3), radius: 18, y: 8)
                                 .scaleEffect(scale).frame(width: full.width * scale, height: full.height * scale)
                                 .onDrag { picture().flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider() }
                                 .accessibilityElement().accessibilityLabel("Poster preview for \(content.title)")

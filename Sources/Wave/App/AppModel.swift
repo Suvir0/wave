@@ -17,6 +17,8 @@ struct Library: Codable {
 @MainActor @Observable
 final class AppModel {
     let player = Player()
+    let speakers = Speakers()
+    let waveforms: Waveforms
     var status = EngineStatus.connecting
     var root: Route = .home { didSet { if root != oldValue { path = [] } } }
     var path: [Route] = []
@@ -94,6 +96,7 @@ final class AppModel {
 
     init() {
         isSample = ProcessInfo.processInfo.arguments.contains("--sample")
+        waveforms = Waveforms(isSample: isSample)
         engine = isSample ? MockEngine() : TidalAppEngine()
         auth = isSample ? nil : Self.clientID().map { TidalAuth(clientID: $0) }
         api = auth.map { TidalAPI(auth: $0) }
@@ -134,7 +137,7 @@ final class AppModel {
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled } }
         // With every window covered, minimized or closed, covers can be loaded again later.
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { if !NSApp.occlusionState.contains(.visible) { ImageStore.shared.empty() } } }
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.finishListening(); if let v = self?.volumeBeforeSleep { self?.engine.setVolume(v) }; if self?.prefs.quitsTidal == true { self?.engine.quitPlayer() } } }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.finishListening(); self?.waveforms.finish(); if let v = self?.volumeBeforeSleep { self?.engine.setVolume(v) }; if self?.prefs.quitsTidal == true { self?.engine.quitPlayer() } } }
        ; WheelGlide.shared.start()
         engine.onSnapshot = { [weak self] new in
             guard let self else { return }
@@ -147,10 +150,12 @@ final class AppModel {
             if new.current?.id != old?.id || new.current?.title != old?.title { self.loadLyrics() }
             if new.current?.artwork != old?.artwork { self.followCover() }
             if new.isSettled { self.tellDiscord(); self.listen(to: new); self.overlays.songChanged() }
+            self.followWaveform(settled: new.isSettled)
             if self.isSettled != new.isSettled { self.isSettled = new.isSettled }
         }
         engine.onStatus = { [weak self] in self?.status = $0 }
         engine.onFailure = { [weak self] in self?.notice = Notice(text: $0) }
+        speakers.onChange = { [weak self] in self?.matchSpeaker() }; speakers.start(); matchSpeaker()
         engine.isLiked = { [weak self] in self?.isLiked($0) ?? false }
         async let restored: Void = restoreAccount()
         await engine.start()
@@ -188,6 +193,9 @@ final class AppModel {
         warming?.cancel()
         warming = Task { try? await Task.sleep(for: .milliseconds(120)); if !Task.isCancelled { Task { await load(c) } } }
     }
+    /// Reading the status makes this update when Tidal comes back.
+    var islandNeedsRestart: Bool { status == .ready && engine.islandNeedsRestart }
+    func restartTidal() { guard let tidal = engine as? TidalAppEngine else { return }; Task { await tidal.restartTidal() } }
     func fixConnection() {
         guard let tidal = engine as? TidalAppEngine else { return }
         switch status {
@@ -202,15 +210,17 @@ final class AppModel {
         if !isSample { UserDefaults.standard.set(try? JSONEncoder().encode(prefs), forKey: "preferences") }
         applyPrefs()
         if prefs.accentSource != old.accentSource { followCover() }
+        if prefs.speakerTiming != old.speakerTiming { matchSpeaker() }
         if prefs.pictureBlur != old.pictureBlur { blurPicture() }
     }
     private func applyPrefs() {
         applyLook()
-        ImageStore.shared.limit = Int(prefs.coverMemory); engine.rests = prefs.restsTidal
+        ImageStore.shared.limit = Int(prefs.coverMemory); engine.rests = prefs.restsTidal; engine.inIsland = prefs.inIsland
         WheelGlide.shared.isOn = prefs.glides; WheelGlide.shared.step = prefs.glideDistance
         HotKeys.shared.use(prefs.hotKeys)
         overlays.showLyrics(prefs.floatingLyrics, locked: prefs.floatingLocked)
         guard !isSample else { return }
+        followWaveform(settled: isSettled)
         let shown = [prefs.discordOn, prefs.discordCover, prefs.discordAlbum, prefs.discordTime, prefs.discordLink].map(String.init) + [prefs.discordID, prefs.discordStatus.rawValue]
         guard shown != discordSetup else { return }; discordSetup = shown
         let id = prefs.discordOn && DiscordPresence.isValid(id: prefs.discordID) ? prefs.discordID : nil
@@ -218,6 +228,7 @@ final class AppModel {
         Task { await discord.use(id) }
         tellDiscord()
     }
+    private func followWaveform(settled: Bool) { if !isSample { waveforms.follow(player, isSettled: settled, isOn: prefs.seekBar == .waveform && prefs.measuresWaveform) } }
     /// Discord hears only about real changes: another song, a pause or a jump.
     private func tellDiscord() {
         guard !isSample, prefs.discordOn else { return }

@@ -16,7 +16,7 @@ struct PlayerBar: View {
         }
     }
     @ViewBuilder func bar(_ track: Track, wide: Bool) -> some View {
-        let p = model.prefs, high = p.playerHeight, shown = wide ? p.buttons : p.buttons.filter { $0 != .share && $0 != .volume }.prefix(4).map(\.self)
+        let p = model.prefs, high = p.playerHeight, shown = wide ? p.buttons : p.buttons.filter { $0 != .share && $0 != .volume && $0 != .speakers }.prefix(4) + p.buttons.filter { $0 == .speakers }
         let song = HStack(spacing: 10) {
             Button { withAnimation(.smooth(duration: 0.4)) { model.isStageOpen = true } } label: {
                 HStack(spacing: 10) {
@@ -65,6 +65,7 @@ struct PlayerButtonView: View {
         case .sleep: SleepControl(always: model.isStageOpen || model.prefs.playerModes)
         case .share: IconButton(symbol: "square.and.arrow.up", label: "Share") { if let t = model.player.current { model.share = .song(t) } }
         case .volume: VolumeControl()
+        case .speakers: SpeakerControl()
         case .mini: IconButton(symbol: "pip.enter", label: "Mini player") { openWindow(id: "mini") }
         case .ambient: IconButton(symbol: "sparkles.tv", label: "Ambient mode", isOn: model.isAmbientOpen) { model.overlays.toggleAmbient() }
         case .floating: IconButton(symbol: "captions.bubble", label: "Floating lyrics", isOn: model.prefs.floatingLyrics) { model.prefs.floatingLyrics.toggle() }

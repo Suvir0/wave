@@ -5,7 +5,7 @@ import WaveCore
 /// Files Wave keeps for good, unlike its caches.
 enum Files {
     static let folder = URL.applicationSupportDirectory.appending(path: "local.wave.player")
-    static let local = folder.appending(path: "local.json"), plays = folder.appending(path: "plays.jsonl"), scrobbles = folder.appending(path: "scrobbles.json")
+    static let local = folder.appending(path: "local.json"), plays = folder.appending(path: "plays.jsonl"), scrobbles = folder.appending(path: "scrobbles.json"), waveforms = folder.appending(path: "waveforms.json")
     static func write(_ d: Data, to u: URL) throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try d.write(to: u, options: .atomic) }
 }
 

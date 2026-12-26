@@ -127,16 +127,24 @@ struct SettingsView: View {
                 choice("Cover", $model.prefs.playerCover)
             }
             Section("Seek bar") {
-                choice("Style", $model.prefs.seekBar)
-                slider("Thickness", \.seekThickness, { String(format: "%.1f pt", $0) }); slider("Wave speed", \.seekSpeed, percent).disabled(p.seekBar == .line)
-                Toggle("Round handle", isOn: $model.prefs.seekKnob)
+                choice("Style", Binding { p.seekBar } set: { v in model.prefs.seekBar = v; if v == .waveform { model.prefs.measuresWaveform = true } })
+                slider("Thickness", \.seekThickness, { String(format: "%.1f pt", $0) }); slider("Wave speed", \.seekSpeed, percent).disabled(p.seekBar == .line || p.seekBar == .waveform)
+                Toggle("Round handle", isOn: $model.prefs.seekKnob).disabled(p.seekBar == .waveform)
+            }
+            if p.seekBar == .waveform {
+                Section {
+                    Toggle("Measure songs as they play", isOn: $model.prefs.measuresWaveform)
+                    if p.measuresWaveform, model.waveforms.hearsNothing {
+                        LabeledContent("Wave can't hear Tidal yet") { Button("Open Privacy Settings") { if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") { NSWorkspace.shared.open(u) } } }
+                    }
+                } footer: { note("A song's waveform fills in the first time you hear it, then it's kept on this Mac. Wave listens only to Tidal and saves only how loud each moment is, never the sound. macOS asks you to allow this.") }
             }
             Section("Show") {
                 Toggle("Shuffle and repeat", isOn: $model.prefs.playerModes); Toggle("Times", isOn: $model.prefs.playerTimes)
                 Toggle("Time left instead of song length", isOn: $model.prefs.showsRemaining).disabled(!p.playerTimes)
                 Toggle("Sound quality", isOn: $model.prefs.showsQuality); Toggle("Volume slider always visible", isOn: $model.prefs.showsVolume)
             }
-            Section { OrderRows(order: $model.prefs.buttonOrder, hidden: $model.prefs.buttonsHidden) } header: { Text("Buttons") } footer: { note("In a narrow window, the first four show, without Share and Volume.") }
+            Section { OrderRows(order: $model.prefs.buttonOrder, hidden: $model.prefs.buttonsHidden) } header: { Text("Buttons") } footer: { note("In a narrow window, the first four and Speakers show, without Share and Volume.") }
         case .stage:
             Section("Cover") {
                 slider("Size", \.stageCover, percent); Toggle("On the right", isOn: $model.prefs.stageCoverRight); Toggle("Round", isOn: $model.prefs.stageRound)
@@ -158,7 +166,7 @@ struct SettingsView: View {
             Section {
                 slider("Timing", \.lyricOffset, { abs($0) < 0.05 ? "On time" : String(format: "%.1f s %@", abs($0), $0 > 0 ? "earlier" : "later") })
                 Button("Reset Timing") { model.prefs.lyricOffset = 0 }.disabled(p.lyricOffset == 0)
-            } footer: { note("If lyrics run late on wireless headphones or speakers, move this to the right.") }
+            } footer: { note("This applies to every speaker. AirPlay's delay is matched for you, and the Speakers button in the player can fine-tune each one.") }
         case .desktop:
             Section("Menu bar") { Toggle("Player in the menu bar", isOn: $model.prefs.menuBar); choice("Next to the icon", $model.prefs.menuBarText).disabled(!p.menuBar) }
             Section("Floating lyrics") {
@@ -215,6 +223,12 @@ struct SettingsView: View {
             Section {
                 Toggle("Rest Tidal's window while it's in the background", isOn: $model.prefs.restsTidal)
             } footer: { note("Tidal redraws its progress bar nonstop, even when you can't see it. This hides the bar until you switch to Tidal.") }
+            Section {
+                Toggle("Show songs in the Dynamic Island and Control Center", isOn: $model.prefs.inIsland)
+                if model.islandNeedsRestart {
+                    LabeledContent("Tidal has to restart for this") { Button("Restart Tidal") { model.restartTidal() } }
+                }
+            } footer: { note("Off keeps the Mac smooth if it lags while music plays. The play keys on your keyboard and headphones need this on. Shortcuts you set in Wave work either way.") }
             Section { slider("Memory for covers", \.coverMemory, { "\(Int($0)) MB" }, step: 8) } footer: { note("More keeps covers ready when you scroll back. Wave lets go of them when its windows are out of sight.") }
             Section("Starting and quitting") {
                 Toggle("Open Wave when I log in", isOn: $atLogin).disabled(model.isSample).onChange(of: atLogin) { login(atLogin) }

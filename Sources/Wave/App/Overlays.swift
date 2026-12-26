@@ -239,11 +239,14 @@ struct MovingGlow: View {
             guard i !== shown else { return }; let first = shown == nil; shown = i
             for l in all { if !first { let f = CATransition(); f.type = .fade; f.duration = 2; l.add(f, forKey: "fade") }; l.contents = i }
         }
+        private lazy var ticker = Ticker(self) { [weak self] in self?.turn() }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); ticker.moved() }
         private func turn() {
+            ticker.rate = still ? 0 : 24
+            CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
             for (n, l) in all.enumerated() {
-                l.removeAnimation(forKey: "turn"); guard !still else { continue }
-                let a = CABasicAnimation(keyPath: "transform.rotation.z"), full = [1.0, -1, 1][n] * 2 * .pi, from = Double(n) * 2.1
-                a.fromValue = from; a.toValue = from + full; a.duration = [120, 75, 95][n]; a.repeatCount = .infinity; a.preferredFrameRateRange = .init(minimum: 20, maximum: 30, preferred: 30); l.add(a, forKey: "turn")
+                let gone = still ? 0 : CACurrentMediaTime() / [120, 75, 95][n]
+                l.setAffineTransform(.init(rotationAngle: Double(n) * 2.1 + [1.0, -1, 1][n] * 2 * .pi * gone.truncatingRemainder(dividingBy: 1)))
             }
         }
     }

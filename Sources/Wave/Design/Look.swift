@@ -104,7 +104,7 @@ extension Preferences {
     private var lyricFont: FontFace? { switch lyricFace { case .app: nil; case .standard: .standard; case .rounded: .rounded; case .serif: .serif; case .mono: .mono } }
     func lyricFont(_ size: CGFloat) -> Font { .face(size: size, weight: lyricWeight.font, lyricFont) }
     func lyricNSFont(_ size: CGFloat) -> NSFont { .face(size, lyricWeight.font.ns, lyricFont) }
-    var waveHeight: Double { switch seekBar { case .wave: 0.2; case .calm: 0.09; case .line: 0 } }
+    var waveHeight: Double { switch seekBar { case .wave: 0.2; case .calm: 0.09; case .line, .waveform: 0 } }
     func shows(_ b: PlayerButton) -> Bool { !buttonsHidden.contains(b.rawValue) }
     var buttons: [PlayerButton] { buttonOrder.filter { !buttonsHidden.contains($0) }.compactMap(PlayerButton.init) }
 }
