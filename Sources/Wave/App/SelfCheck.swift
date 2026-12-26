@@ -37,11 +37,9 @@ extension AppModel {
         }
         // `--self-check releases` only reads: how many saved songs were swapped for a current release.
         if ProcessInfo.processInfo.arguments.contains("releases") {
-            for c in library.playlists where c.title == "2027" { await load(c); let t = contents(of: c).tracks; say("\(c.title) songs \(t.count) swapped \(t.filter { $0.savedID != nil }.map(\.title)) unavailable \(t.filter(\.isUnavailable).map(\.title))") }
             say("merged \(likedReleases.filter { $0.value.count > 1 }.map { k, v in "\(library.tracks.first { $0.id == k }?.title ?? "?") \(v.sorted())" })")
             say("behind \(likedReleases.values.flatMap { $0 }.joined(separator: ","))")
             say("liked \(library.tracks.count) swapped \(library.tracks.count { $0.savedID != nil }) unavailable \(library.tracks.count(where: \.isUnavailable))"); say("unresolved \(await api?.unresolved ?? [])")
-            for c in library.playlists where c.title == "2027" { say("ids \(contents(of: c).tracks.map(\.id).joined(separator: ","))"); say("isrcs \(contents(of: c).tracks.map { $0.isrc ?? "-" }.joined(separator: ","))") }
             say("likedids \(library.tracks.map(\.id).joined(separator: ","))"); say("no more"); return
         }
         guard var p = library.playlists.first(where: { $0.title == "Wave Test" && $0.isEditable }) else { say("no Wave Test playlist"); return }

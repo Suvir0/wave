@@ -128,6 +128,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         // Lists keep only names this version knows, each once, with anything new at the end.
         func full<T: RawRepresentable & CaseIterable>(_ l: [String], _: T.Type) -> [String] where T.RawValue == String { let all = T.allCases.map(\.rawValue); var seen = Set<String>(); let have = l.filter { all.contains($0) && seen.insert($0).inserted }; return have + all.filter { !seen.contains($0) } }
         sidebarOrder = full(sidebarOrder, SidebarItem.self); homeOrder = full(homeOrder, HomeSection.self); buttonOrder = full(buttonOrder, PlayerButton.self)
+        sidebarHidden.removeAll { $0 == SidebarItem.home.rawValue } // Settings offers no way to bring Home back.
         fontName = String(fontName.prefix(80)); greeting = String(greeting.prefix(60))
     }
     private var json: [String: Any] { (try? JSONEncoder().encode(self)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }

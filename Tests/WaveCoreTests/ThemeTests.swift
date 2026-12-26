@@ -42,6 +42,9 @@ import Testing
         let p = Preferences(saved: Data(#"{"rowHeight":9999,"textScale":-4,"buttonOrder":["Queue","Queue","Nonsense"],"font":"Comic","lyricBlur":1}"#.utf8))
         #expect(p.rowHeight == 84); #expect(p.textScale == 0.85); #expect(p.buttonOrder.first == "Queue"); #expect(p.buttonOrder.count == Preferences.PlayerButton.allCases.count); #expect(p.font == .standard); #expect(p.lyricBlur == 1)
     }
+    @Test func homeCannotBeHidden() {
+        var p = Preferences(); p.merge(["sidebarHidden": .list(["Home", "Stats"])]); #expect(p.sidebarHidden == ["Stats"])
+    }
     @Test func settingsFilesLeavePersonalThingsAlone() throws {
         var p = Preferences(); p.discordID = "12345678901234567"; p.rowHeight = 60; p.lastFM = true
         let f = try p.settingsFile(); #expect(!String(decoding: f, as: UTF8.self).contains("12345678901234567"))

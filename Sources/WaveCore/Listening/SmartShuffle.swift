@@ -39,7 +39,8 @@ public enum Duplicates {
         var parent = Array(tracks.indices), seen: [String: Int] = [:]
         func root(_ i: Int) -> Int { var i = i; while parent[i] != i { i = parent[i] }; return i }
         for (i, t) in tracks.enumerated() {
-            var keys = ["id " + t.id, "song \(t.artistID ?? t.artist.lowercased()) \(plain(t.title))"]
+            let title = plain(t.title)
+            var keys = ["id " + t.id, "song \(t.artistID ?? t.artist.lowercased()) \(title.isEmpty ? t.title : title)"] // Some titles are only symbols.
             if let isrc = t.isrc { keys.append("isrc " + isrc.uppercased()) }
             for k in keys { if let first = seen[k] { parent[max(root(i), root(first))] = min(root(i), root(first)) } else { seen[k] = i } }
         }

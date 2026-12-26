@@ -81,9 +81,10 @@ extension AppModel {
             }
             guard !Task.isCancelled else { return }
             if player.isPlaying { engine.pause() }
-            sleep = nil; sleepTask = nil
+            sleep = nil
             guard let v = volumeBeforeSleep else { return }
-            volumeBeforeSleep = nil; try? await Task.sleep(for: .milliseconds(700)); engine.setVolume(v)
+            try? await Task.sleep(for: .milliseconds(700)); guard !Task.isCancelled else { return } // Setting another timer already put it back.
+            engine.setVolume(v); volumeBeforeSleep = nil; sleepTask = nil
         }
     }
 }
