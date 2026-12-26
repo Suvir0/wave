@@ -284,6 +284,6 @@ Bug reports and pull requests are welcome. Please run the tests first, and say h
 
 ## License
 
-No license has been chosen yet. You can read the code and fork it on GitHub, but the author keeps all other rights.
+Wave's code is under the [MIT license](LICENSE), so you can use, change and share it as long as you keep the license notice. That covers this code only. Tidal's terms still apply to anything that uses its service.
 
 TIDAL, Last.fm and Discord are trademarks of their owners. The music and covers in the screenshots are made up.
