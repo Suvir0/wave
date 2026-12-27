@@ -7,10 +7,10 @@ import WaveCore
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     enum Page: String, CaseIterable, Identifiable {
-        case themes = "Themes", colors = "Colors and Glass", text = "Text and Shapes", sidebar = "Sidebar", home = "Home", songs = "Songs", player = "Player", stage = "Full Window", lyrics = "Lyrics", desktop = "Menu Bar and Pop-ups", ambient = "Ambient and Mini", playback = "Playback", shortcuts = "Shortcuts", discord = "Discord", lastfm = "Last.fm", library = "Library and Stats", performance = "Performance", backup = "Backup and Reset"
+        case themes = "Themes", colors = "Colors and Glass", text = "Text and Shapes", sidebar = "Sidebar", home = "Home", songs = "Songs", player = "Player", stage = "Full Window", lyrics = "Lyrics", desktop = "Menu Bar and Pop-ups", ambient = "Ambient and Mini", playback = "Playback", files = "Files and Sources", shortcuts = "Shortcuts", discord = "Discord", lastfm = "Last.fm", library = "Library and Stats", performance = "Performance", backup = "Backup and Reset"
         var id: String { rawValue }
         var symbol: String {
-            switch self { case .themes: "paintpalette"; case .colors: "circle.lefthalf.filled"; case .text: "textformat"; case .sidebar: "sidebar.left"; case .home: "house"; case .songs: "music.note.list"; case .player: "play.circle"; case .stage: "rectangle.inset.filled"; case .lyrics: "quote.bubble"; case .desktop: "menubar.rectangle"; case .ambient: "sparkles.tv"; case .playback: "speaker.wave.2"; case .shortcuts: "command"; case .discord: "gamecontroller"; case .lastfm: "dot.radiowaves.left.and.right"; case .library: "music.note.house"; case .performance: "gauge.with.needle"; case .backup: "arrow.counterclockwise" }
+            switch self { case .themes: "paintpalette"; case .colors: "circle.lefthalf.filled"; case .text: "textformat"; case .sidebar: "sidebar.left"; case .home: "house"; case .songs: "music.note.list"; case .player: "play.circle"; case .stage: "rectangle.inset.filled"; case .lyrics: "quote.bubble"; case .desktop: "menubar.rectangle"; case .ambient: "sparkles.tv"; case .playback: "speaker.wave.2"; case .files: "internaldrive"; case .shortcuts: "command"; case .discord: "gamecontroller"; case .lastfm: "dot.radiowaves.left.and.right"; case .library: "music.note.house"; case .performance: "gauge.with.needle"; case .backup: "arrow.counterclockwise" }
         }
         /// What people might type to find it.
         var words: String {
@@ -27,6 +27,7 @@ struct SettingsView: View {
             case .desktop: "menu bar floating lyrics song card popup corner seconds"
             case .ambient: "clock 24 hour screen saver mini player always on top"
             case .playback: "smart shuffle sleep fade volume step skip seconds space bar mouse wheel scrolling smooth"
+            case .files: "local music folders navidrome subsonic server connect api key flac mp3 quality lossless prefer first source tidal swap match copies"
             case .shortcuts: "hotkeys keyboard global"
             case .discord: "rich presence status application id"
             case .lastfm: "scrobble api key"
@@ -137,7 +138,7 @@ struct SettingsView: View {
                     if p.measuresWaveform, model.waveforms.hearsNothing {
                         LabeledContent("Wave can't hear Tidal yet") { Button("Open Privacy Settings") { if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") { NSWorkspace.shared.open(u) } } }
                     }
-                } footer: { note("A song's waveform fills in the first time you hear it, then it's kept on this Mac. Wave listens only to Tidal and saves only how loud each moment is, never the sound. macOS asks you to allow this.") }
+                } footer: { note("A song's waveform fills in the first time you hear it, then it's kept on this Mac. Wave listens only to Tidal and saves only how loud each moment is, never the sound. macOS asks you to allow this. Your own files don't need it, because Wave reads their shape directly.") }
             }
             Section("Show") {
                 Toggle("Shuffle and repeat", isOn: $model.prefs.playerModes); Toggle("Times", isOn: $model.prefs.playerTimes)
@@ -194,6 +195,7 @@ struct SettingsView: View {
                 slider("Volume step", \.volumeStep, { "\(Int($0))%" }, step: 1); slider("Skip ahead and back by", \.skipSeconds, seconds, step: 5)
             }
             Section("Mouse wheel") { Toggle("Smooth scrolling", isOn: $model.prefs.glides); slider("Scroll distance", \.glideDistance, { percent($0 / 40) }).disabled(!p.glides) }
+        case .files: FilesSettings()
         case .shortcuts:
             Section { ForEach(Preferences.HotKeyAction.allCases, id: \.self) { HotKeyField(action: $0) } } footer: { note("These work in every app. Click one, then press the keys. Escape cancels.") }
             Section { HStack { Button("Use Suggested") { model.prefs.hotKeys = HotKeys.suggested }; Button("Clear All") { model.prefs.hotKeys = [:] }.disabled(p.hotKeys.isEmpty) } }

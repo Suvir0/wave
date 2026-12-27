@@ -23,7 +23,7 @@ struct StatsPage: View {
                     }
                     LazyVGrid(columns: [.init(.adaptive(minimum: 280), spacing: 32, alignment: .top)], alignment: .leading, spacing: 30) {
                         ranking("Top songs", s.songs.prefix(10).map { t in .init(id: t.item.id, art: t.item.artwork, title: t.item.title, detail: t.item.artist, plays: t.plays, track: t.item) { model.play(s.songs.prefix(10).map(\.item), from: s.songs.firstIndex { $0.item.id == t.item.id } ?? 0) } })
-                        ranking("Top artists", s.artists.prefix(10).map { t in .init(id: t.item.id, art: model.library.artists.first { $0.id == t.item.id }?.artwork ?? t.item.artwork, isRound: true, title: t.item.name, detail: Self.long(t.seconds), plays: t.plays) { model.open(.artist(t.item)) } })
+                        ranking("Top artists", s.artists.prefix(10).map { t in .init(id: t.item.id, art: model.all.artists.first { $0.id == t.item.id }?.artwork ?? t.item.artwork, isRound: true, title: t.item.name, detail: Self.long(t.seconds), plays: t.plays) { model.open(.artist(t.item)) } })
                         ranking("Top albums", s.albums.prefix(10).map { t in .init(id: t.item.id, art: t.item.artwork, title: t.item.title, detail: t.item.subtitle, plays: t.plays) { model.open(.collection(t.item)) } })
                     }
                 }

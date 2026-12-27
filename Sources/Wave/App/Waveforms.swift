@@ -17,18 +17,39 @@ final class Waveforms {
     @ObservationIgnored private var hasHeard = false
     @ObservationIgnored private var silentSince: Date?
     @ObservationIgnored private var settled = false
+    @ObservationIgnored private var measuring: String?
+    @ObservationIgnored private let isSample: Bool
     private static let limit = 5000
 
     init(isSample: Bool) {
+        self.isSample = isSample
         if isSample { for i in 0..<Waveform.count { let x = Double(i); shown.set(i, power: pow(0.12 + 0.3 * abs(sin(x * 0.045)) + 0.22 * abs(sin(x * 1.7) * cos(x * 0.31)), 2)) }; return }
         saved = (try? JSONDecoder().decode([String: Data].self, from: Data(contentsOf: Files.waveforms))) ?? [:]
     }
 
-    func follow(_ p: Player, isSettled: Bool, isOn: Bool) {
+    func follow(_ p: Player, isSettled: Bool, isOn: Bool, file: URL? = nil, kind: String? = nil) {
         settled = isSettled
         if p.current?.id != song {
-            finish(); song = p.current?.id
+            finish(); song = p.current?.id; measuring = nil
             meter = WaveformMeter(song.flatMap { saved[$0] }.flatMap(Waveform.init) ?? .init()); shown = meter.waveform
+        }
+        if let file, let song, measuring != song, !meter.waveform.isComplete {
+            // A file can be read ahead, so its whole shape shows right away.
+            measuring = song
+            Task { [weak self] in
+                var here: URL? = file
+                if !file.isFileURL {
+                    // A song from the server has to be fetched to be measured, which isn't worth it for one that's skipped.
+                    try? await Task.sleep(for: .seconds(4))
+                    guard self?.song == song else { return }
+                    here = await MusicServer.download(file, kind: kind ?? "")
+                }
+                guard let here else { return }
+                let w = await Waveform.measure(here)
+                if !file.isFileURL { try? FileManager.default.removeItem(at: here) }
+                guard let self, let w, self.song == song else { return }
+                self.meter = WaveformMeter(w); self.shown = w; self.isChanged = !self.isSample
+            }
         }
         let want = isOn && p.isPlaying && song != nil && !meter.waveform.isComplete
         if !isOn { hearsNothing = false }

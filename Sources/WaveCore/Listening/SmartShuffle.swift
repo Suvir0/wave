@@ -51,7 +51,10 @@ public enum Duplicates {
     }
     /// The title without what changes between releases. Live, remix and acoustic versions stay different.
     static func plain(_ title: String) -> String {
-        title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        let folded = title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        // Most titles have nothing to take off, and looking for it is slow.
+        guard folded.utf8.contains(where: { "([-".utf8.contains($0) }) else { return folded.filter { $0.isLetter || $0.isNumber } }
+        return folded
             .replacing(/\s*[\(\[][^\)\]]*(remaster|feat\.|ft\.|with |explicit|album version|single version)[^\)\]]*[\)\]]/, with: "")
             .replacing(/\s+-\s+[^-]*(remaster|album version|single version)[^-]*$/, with: "")
             .filter { $0.isLetter || $0.isNumber }

@@ -14,7 +14,8 @@ struct ThemesPage: View {
     @State private var isOver = false
     var body: some View {
         @Bindable var model = model
-        ScrollView {
+        // A width from outside, for the reason given in Page.
+        GeometryReader { g in ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 10) {
                     Picker("Mode", selection: $model.theme) { ForEach(ThemeChoice.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
@@ -28,8 +29,8 @@ struct ThemesPage: View {
                 if !model.themes.isEmpty { Text("Yours").font(.system(size: 13, weight: .semibold)); grid(model.themes) }
                 Text("Drop a .wavetheme file here to add it. Right-click a theme to edit, copy or share it.").font(.system(size: 12)).foregroundStyle(Color.inkSoft)
                 Picker("In light mode, use", selection: $model.prefs.lightThemeID) { Text("The same theme").tag(""); Divider(); ForEach(model.allThemes) { Text($0.name).tag($0.id) } }.fixedSize()
-            }.padding(22)
-        }
+            }.padding(22).frame(width: g.size.width)
+        } }
         .overlay { if isOver { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accent, lineWidth: 2).padding(6).allowsHitTesting(false) } }
         .dropDestination(for: URL.self) { urls, _ in for u in urls.prefix(20) { add { try model.importTheme(at: u) } }; return !urls.isEmpty } isTargeted: { isOver = $0 }
         .sheet(item: $editing, onDismiss: { previous = nil }) { ThemeEditor(theme: $0, previous: previous) }

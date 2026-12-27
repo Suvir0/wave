@@ -194,6 +194,17 @@ public actor TidalAPI {
         }
     }
 
+    /// The song on Tidal with the same recording as a file, if there is one.
+    public func match(_ t: Track, strictly: Bool) async throws -> Track? {
+        if let code = t.isrc, let hit = await streamable([code]).values.first { return hit }
+        if strictly { return nil }
+        let d = try await search("\(t.title) \(t.artist.components(separatedBy: ", ")[0])", ["tracks.artists", "tracks.albums.coverArt"])
+        guard let top = d.data?.all.first else { return nil }
+        let i = ResourceIndex(d, localized: true)
+        let same = i.linked(top, "tracks").compactMap(i.track).filter { !$0.isUnavailable && SameSong.matches($0, t, strictly: false) }
+        return same.max { ($0.quality?.tier ?? .lossless) < ($1.quality?.tier ?? .lossless) }
+    }
+
     // MARK: Requests
     private static func items(_ parts: [String]) -> [String] { ["items"] + parts.map { "items.\($0)" } }
     static func escape(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .unreserved) ?? "" }

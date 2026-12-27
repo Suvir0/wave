@@ -4,7 +4,7 @@
 
 ![Wave's home page, showing pinned music, mixes and recently played albums](docs/home.png)
 
-Wave is the window you use. The official Tidal app stays hidden in the background and plays the music, so you need a Tidal subscription. Wave doesn't download songs.
+Wave is the window you use. The official Tidal app stays hidden in the background and plays the music, so you need a Tidal subscription for Tidal's songs. Wave can also play music files on your Mac and songs on your own Navidrome server, with or without Tidal. It doesn't download songs.
 
 > [!IMPORTANT]
 > Wave is an unofficial, non-commercial project. It isn't made or approved by TIDAL. Tidal's developer terms restrict apps that work like its own, so read [Before you use it](#before-you-use-it) first.
@@ -148,6 +148,23 @@ Still stuck? [Open an issue](https://github.com/Suvir0/wave/issues) with your ma
 - A speaker picker, a mini player and a menu bar player.
 - Ambient mode, which fills a display with the cover, clock and lyrics.
 
+**Your own files**
+- Add folders in **Settings > Files and Sources** or with ⌘O. Wave plays FLAC, ALAC, MP3, AAC, WAV, AIFF and Opus files where they are, and never changes them.
+- Songs, albums, artists and `.m3u` playlists, with covers, lyrics and quality from the files. New files show up by themselves.
+- Playlists on this Mac can mix your files, your server's songs and Tidal's songs.
+
+**Your own server**
+- Connect a [Navidrome](https://www.navidrome.org) server in **Settings > Files and Sources**, with your username and password or, from Navidrome 0.65, an API key.
+- The server's songs, albums, artists and playlists show up in Wave, with covers and lyrics. Wave plays the original files, not smaller versions.
+- Liking a song from the server stars it there, and songs you play from it count as played. The server's playlists can be played but not changed from Wave.
+- Formats that macOS can't play, such as APE and WavPack, are skipped or played from Tidal.
+- The server has to use `https://`, unless it's on your own network.
+
+**Which copy plays**
+- When a song is in more than one place, Wave plays the best copy. You can also always prefer your own music or Tidal.
+- If your Mac and the server both have it, you can choose which goes first.
+- If a file is missing or the server is out of reach, Wave uses the next copy it can find, including Tidal's.
+
 **Your library**
 - Songs, albums, artists, playlists and Tidal's mixes, with search and a command bar.
 - Pinned music, playlist folders and a search for repeated songs. Pins and folders stay on your Mac.
@@ -172,6 +189,7 @@ Still stuck? [Open an issue](https://github.com/Suvir0/wave/issues) with your ma
 | ⌥⌘→ / ⌥⌘← | Skip ahead / back |
 | ⌘↑ / ⌘↓ | Volume up / down |
 | ⌘K | Command bar: search or do anything |
+| ⌘F or ⌃F | Find a song in the open playlist |
 | ⌘L / ⌘U | Lyrics / queue |
 | ⇧⌘F | Full window view |
 | ⇧⌘L | Floating lyrics |
@@ -180,6 +198,7 @@ Still stuck? [Open an issue](https://github.com/Suvir0/wave/issues) with your ma
 | ⌘D | Like this song |
 | ⇧⌘S | Share |
 | ⌘N | New playlist |
+| ⌘O | Add music folders |
 | ⌘[ | Back |
 
 To control Wave from other apps, set your own keys in **Settings > Shortcuts**.
@@ -196,11 +215,13 @@ If you use Wave, that risk is yours. Get Tidal's permission before you build a p
 
 ## Privacy
 
-Wave has no server, analytics or ads. This is everything it talks to:
+The people who make Wave run no server, and there are no analytics or ads. This is everything it talks to:
 
 | Service | What is sent | When |
 |---|---|---|
 | Tidal | Your sign-in, searches and library changes | When you connect your library |
+| Tidal | The title and artist, or recording ID, of a song you have as a file or on your server | When Wave looks for Tidal's copy. Turn it off with **Use Tidal for my own songs** |
+| Your music server | Your login, the songs you play, and your likes | Only if you connect one. Play counts can be turned off with **Count what I play on the server** |
 | LRCLIB | Song title, artist, album and length | When Wave looks up lyrics |
 | Last.fm | What you play | Only if you connect it |
 | Discord | What's playing, through the Discord app on your Mac | Only if you turn it on |
@@ -211,14 +232,14 @@ Links you share can point to song.link or album.link, which list the song on oth
 
 | What | Where |
 |---|---|
-| Tidal sign-in, Last.fm keys | Keychain, under `local.wave.player` |
-| Stats, waveforms, pins, folders, themes | `~/Library/Application Support/local.wave.player/` |
+| Tidal sign-in, Last.fm keys, server login | Keychain, under `local.wave.player` |
+| Stats, waveforms, pins, folders, themes, playlists on this Mac, the lists of your music files and your server's songs, and covers from your files | `~/Library/Application Support/local.wave.player/` |
 | Library copy (kept for a day) and queue | `~/Library/Caches/local.wave.player/` |
 | Settings | `local.wave.player` in macOS preferences |
 
-You type your Tidal password on Tidal's own page, so Wave never sees it. For waveforms, macOS lets Wave hear only the Tidal app. It keeps 240 loudness values per song and never saves the sound.
+You type your Tidal password on Tidal's own page, so Wave never sees it. Your server's password isn't kept, only the scrambled form the server checks. That form still opens your account on the server, so it stays in the Keychain. An API key is safer, because you can delete it on the server. For waveforms, macOS lets Wave hear only the Tidal app. It keeps 240 loudness values per song and never saves the sound.
 
-**To remove Wave**, choose **Disconnect** in **Settings > Library and Stats**, and in **Last.fm** if you use it. Then delete the app and the two folders above.
+**To remove Wave**, choose **Disconnect** in **Settings > Library and Stats**, in **Last.fm**, and under **Music server** in **Files and Sources**, if you use them. Then delete the app and the two folders above.
 
 ## How it works
 
@@ -230,9 +251,14 @@ flowchart LR
     App --> Speakers
     App -->|"position, song, volume"| Wave
     Wave -->|"lyrics"| LRCLIB
+    Server["Your server (optional)"] -->|"songs, covers"| Wave
 ```
 
-**Playback.** The Tidal desktop app is built on Chromium. Wave starts it hidden with Chromium's debugging port open, connects from the same Mac and adds a small script. That script passes on commands such as play and seek, and reports back the song and position. Tidal does all the decoding, so sound quality is whatever the Tidal app gives you.
+**Playback.** The Tidal desktop app is built on Chromium. Wave starts it hidden with Chromium's debugging port open, connects from the same Mac and adds a small script. That script passes on commands such as play and seek, and reports back the song and position. Tidal does all the decoding of its songs, so sound quality is whatever the Tidal app gives you.
+
+**Files.** Wave plays your files itself, with Apple's AVFoundation. A queue of only Tidal songs is handed to Tidal whole. Once a queue has a file in it, Wave runs the queue and gives Tidal one song at a time, so there can be a short gap between a file and a Tidal song.
+
+**Server.** Wave talks to Navidrome through its Subsonic API. It reads the whole list of songs once and keeps it, then asks every 15 minutes whether anything changed. Songs from the server play the same way files do.
 
 **The debugging port.** It accepts connections only from your own Mac. While it's open, though, other programs on that Mac could also use it to control the Tidal app or read what's in it. Quit Tidal to close it. **Settings > Performance** can quit Tidal whenever you quit Wave.
 
@@ -250,7 +276,7 @@ Wave is a Swift package with no outside dependencies. It uses SwiftUI and AppKit
 
 | Folder | What's in it |
 |---|---|
-| `Sources/WaveCore` | Tidal API and sign-in, playback, lyrics, stats, themes. No interface. |
+| `Sources/WaveCore` | Tidal API and sign-in, music files, music server, playback, lyrics, stats, themes. No interface. |
 | `Sources/Wave` | The app: windows, pages, player and settings |
 | `Tests/WaveCoreTests` | Tests for `WaveCore`. They need no account or internet. |
 | `Themes` | Example themes and the theme format |
@@ -271,7 +297,9 @@ To run some of the tests, add a filter, such as `scripts/test.sh --filter ThemeT
 | Option | What it does |
 |---|---|
 | `--sample` | Made-up music, no account, no sound |
-| `--screen stage` | Opens a screen: `stage`, `album`, `stats`, `queue`, `lyrics`, `songs`, `albums`, `search`, `recap`, `command`, `share`, `sharelyrics`, `sharelist` or `repeats` |
+| `--screen stage` | Opens a screen: `stage`, `album`, `stats`, `queue`, `lyrics`, `songs`, `albums`, `search`, `recap`, `command`, `share`, `sharelyrics`, `sharelist`, `repeats`, `files` or `server` |
+| `--files ~/Music` | Uses a folder of real music files. These do make sound |
+| `--server http://name:password@localhost:4533` | Uses a test server. Don't use a real password, because other programs can read these options |
 | `--settings themes` | Opens a settings page |
 | `--theme Light` | `Light`, `Dark` or `Automatic` |
 | `--paused` | Starts paused |

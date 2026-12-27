@@ -96,12 +96,19 @@ extension AppModel {
 
     // MARK: Pages
     static func key(_ c: WaveCore.Collection) -> String { "\(c.kind == .album ? "album" : "playlist")/\(c.id)" }
-    func contents(of c: WaveCore.Collection) -> Contents { contents[Self.key(c)] ?? (isSample ? sampleContents(c) : Contents()) }
+    func contents(of c: WaveCore.Collection) -> Contents {
+        switch c.home {
+        case .file, .server: return Contents(tracks: ownLibrary(c.id).tracks(in: c), isLoading: false)
+        case .mine: return Contents(tracks: mine[c.id]?.tracks ?? [], isLoading: false)
+        case .tidal: break
+        }
+        return contents[Self.key(c)] ?? (isSample ? sampleContents(c) : Contents())
+    }
     private func sampleContents(_ c: WaveCore.Collection) -> Contents {
         Contents(tracks: SampleLibrary.tracks(in: c).enumerated().map { n, t in var t = t; t.entryID = "\(n)"; return t }, isLoading: false)
     }
     func load(_ c: WaveCore.Collection, again: Bool = false) async {
-        guard !isSample else { return }
+        guard !isSample, c.home == .tidal else { return }
         let key = Self.key(c)
         guard let api else { contents[key] = Contents(isLoading: false, error: TidalAuthError.signedOut.errorDescription); return }
         if let running = loads[key] { await running.value; return }
@@ -127,11 +134,12 @@ extension AppModel {
     private func append(_ t: [Track], to key: String) { contents[key]?.tracks += t }
 
     func contents(of a: Artist) -> Contents {
+        if !a.isTidals { let own = ownLibrary(a.id); return Contents(tracks: own.tracks(by: a), albums: own.albums(by: a), artist: a, isLoading: false) }
         guard isSample else { return contents["artist/\(a.id)"] ?? Contents() }
         return Contents(tracks: library.tracks.filter { $0.artist == a.name }, albums: library.albums.filter { $0.subtitle == a.name }, artist: a, isLoading: false)
     }
     func load(_ a: Artist) async {
-        guard !isSample else { return }
+        guard !isSample, a.isTidals else { return }
         let key = "artist/\(a.id)"
         guard let api else { contents[key] = Contents(isLoading: false, error: TidalAuthError.signedOut.errorDescription); return }
         if let have = contents[key], have.error == nil, !have.isLoading { return }
@@ -150,7 +158,7 @@ extension AppModel {
             let whole = shuffled || player.isShuffled
             let slow = Task { try? await Task.sleep(for: .milliseconds(700)); if !Task.isCancelled, playTurn == turn { notice = Notice(text: "Getting \(c.title) ready…") } }
             let loading = Task { await load(c) }
-            while !whole, contents(of: c).isLoading, contents(of: c).tracks.allSatisfy(\.isUnavailable), contents(of: c).error == nil, playTurn == turn { try? await Task.sleep(for: .milliseconds(25)) }
+            while !whole, contents(of: c).isLoading, contents(of: c).tracks.allSatisfy({ !canPlay($0) }), contents(of: c).error == nil, playTurn == turn { try? await Task.sleep(for: .milliseconds(25)) }
             if whole { await loading.value }
             slow.cancel()
             guard playTurn == turn else { return }
@@ -159,7 +167,7 @@ extension AppModel {
             start(shuffled ? mixed(now.tracks) : now.tracks, inOrder: shuffled)
             guard now.isLoading else { return }
             await loading.value
-            if playTurn == turn { engine.append(contents(of: c).tracks.dropFirst(now.tracks.count).filter { !$0.isUnavailable }) }
+            if playTurn == turn { engine.append(contents(of: c).tracks.dropFirst(now.tracks.count).filter { canPlay($0) }) }
         }
     }
     /// Clicking a song that's already on doesn't start it over.
@@ -171,10 +179,10 @@ extension AppModel {
     func playMixed(_ tracks: [Track]) { play(mixed(tracks), keepingOrder: true) }
     /// `inOrder` turns Tidal's own shuffle off, for lists that Wave has already put in order.
     private func start(_ tracks: [Track], _ index: Int = 0, inOrder: Bool = false) {
-        let playable = tracks.filter { !$0.isUnavailable }
-        guard !playable.isEmpty, tracks.indices.contains(index), !(tracks.count > 1 && index > 0 && tracks[index].isUnavailable) else { notice = Notice(text: "Tidal can't stream this any more."); return }
+        let playable = tracks.filter { canPlay($0) }
+        guard !playable.isEmpty, tracks.indices.contains(index), !(tracks.count > 1 && index > 0 && !canPlay(tracks[index])) else { notice = Notice(text: tracks.first?.isFile == true ? "This file isn't connected right now, and Tidal isn't set up to fill in." : tracks.first?.isOnServer == true ? "Your server can't play this right now, and Tidal isn't set up to fill in." : "Tidal can't stream this any more."); return }
         if inOrder, player.isShuffled { engine.toggleShuffle() }
-        engine.enqueue(playable, at: .now, startingAt: tracks[..<index].count { !$0.isUnavailable })
+        engine.enqueue(playable, at: .now, startingAt: tracks[..<index].count { canPlay($0) })
     }
 
     func openRadio(track: Track) { openRadio { try await $0.radio(track: track.id) } }
@@ -185,14 +193,21 @@ extension AppModel {
     }
 
     // MARK: Liking
-    func isLiked(_ t: Track) -> Bool { library.tracks.contains { $0.id == t.id } }
+    func isLiked(_ t: Track) -> Bool { t.isOnServer ? serverLikes.contains(String(t.id.dropFirst(7))) : t.isFile ? mine.likes.contains { $0.id == t.id } : library.tracks.contains { $0.id == t.id } }
     func toggleLike(_ t: Track) {
+        if t.isOnServer { return likeOnServer(t) }
+        if t.isFile {
+            if isLiked(t) { mine.likes.removeAll { $0.id == t.id } } else { var t = t; t.entryID = nil; mine.likes.insert(t, at: 0) }
+            return engine.refreshLike()
+        }
+        defer { engine.refreshLike() }
         let like = !isLiked(t), t = library.tracks.first { $0.id == t.id } ?? t
         var ids = like ? [t.id] : likedReleases[t.id] ?? [t.libraryID]
-        if t.id == player.current?.id { engine.toggleLike(); ids.remove(t.id); if like || ids.isEmpty { return } } else { setLiked(like, t) }
+        if t.id == player.current?.id, engine.likesThroughPlayer { engine.toggleLike(); ids.remove(t.id); if like || ids.isEmpty { return } } else { setLiked(like, t) }
         Task { do { for id in ids { try await api?.setSaved(like, id, in: .tracks) }; likedReleases[t.id] = like ? [t.id] : nil } catch { setLiked(!like, t); report(error) } }
     }
     func setLiked(_ like: Bool, _ t: Track) {
+        guard t.isTidals else { return }
         libraryEdits += 1
         library.tracks.removeAll { $0.id == t.id }
         if like { var t = t; t.entryID = nil; library.tracks.insert(t, at: 0) }
@@ -206,7 +221,7 @@ extension AppModel {
     }
 
     // MARK: Playlists
-    var editablePlaylists: [WaveCore.Collection] { library.playlists.filter(\.isEditable) }
+    var editablePlaylists: [WaveCore.Collection] { all.playlists.filter(\.isEditable) }
     func createPlaylist(named name: String, adding tracks: [Track]) {
         Task {
             do {
@@ -217,10 +232,15 @@ extension AppModel {
         }
     }
     func add(_ tracks: [Track], to p: WaveCore.Collection, allowDuplicates: Bool = false) {
+        if p.home == .mine { return addToOwn(tracks, p, allowDuplicates: allowDuplicates) }
         Task {
             do {
-                try await api?.add(tracks.map(\.id), toPlaylist: p.id, allowDuplicates: allowDuplicates)
-                notice = Notice(text: "Added to \(p.title)."); contents[Self.key(p)] = nil; await load(p)
+                // Tidal's playlists only hold Tidal's songs, so files go in as their match there.
+                var ids: [String] = [], missing = 0
+                for t in tracks { if let m = await finder.tidalTrack(for: t) ?? nil { ids.append(m.id) } else { missing += 1 } }
+                guard !ids.isEmpty else { notice = Notice(text: missing == 1 ? "Tidal doesn't have this song. Use a playlist on this Mac instead." : "Tidal doesn't have these songs. Use a playlist on this Mac instead."); return }
+                try await api?.add(ids, toPlaylist: p.id, allowDuplicates: allowDuplicates)
+                notice = Notice(text: missing == 0 ? "Added to \(p.title)." : "Added to \(p.title), except \(missing) that Tidal doesn't have."); contents[Self.key(p)] = nil; await load(p)
             } catch TidalAPIError.duplicate {
                 notice = Notice(text: "Already in \(p.title).", action: "Add Anyway") { self.add(tracks, to: p, allowDuplicates: true) }
             } catch { report(error) }
@@ -229,21 +249,22 @@ extension AppModel {
     func rename(_ p: WaveCore.Collection, to name: String) {
         Task {
             do {
-                try await api?.renamePlaylist(p.id, to: name)
                 var new = p; new.title = name
-                libraryEdits += 1; library.playlists = library.playlists.map { $0.id == p.id ? new : $0 }
-                let old = Route.collection(p)
-                path = path.map { $0 == old ? .collection(new) : $0 }
-                if root == old { let keep = path; root = .collection(new); path = keep }
+                if p.home == .mine { mine[p.id]?.name = name } else {
+                    try await api?.renamePlaylist(p.id, to: name)
+                    libraryEdits += 1; library.playlists = library.playlists.map { $0.id == p.id ? new : $0 }
+                }
+                path = path.map { $0.collectionID == p.id ? .collection(new) : $0 }
+                if root.collectionID == p.id { let keep = path; root = .collection(new); path = keep }
             } catch { report(error) }
         }
     }
     func delete(_ p: WaveCore.Collection) {
         Task {
             do {
-                try await api?.deletePlaylist(p.id)
-                libraryEdits += 1; library.playlists.removeAll { $0.id == p.id }; contents[Self.key(p)] = nil; path.removeAll { $0 == .collection(p) }
-                if root == .collection(p) { root = .playlists }
+                if p.home == .mine { mine[p.id] = nil } else { try await api?.deletePlaylist(p.id); libraryEdits += 1 }
+                library.playlists.removeAll { $0.id == p.id }; contents[Self.key(p)] = nil; path.removeAll { $0.collectionID == p.id }
+                if root.collectionID == p.id { root = .playlists }
             } catch { report(error) }
         }
     }
@@ -260,6 +281,7 @@ extension AppModel {
     }
     /// Applies an edit at once, and puts the list back if Tidal refuses it.
     private func change(_ p: WaveCore.Collection, _ edit: (inout [Track]) -> Void, save: @escaping (TidalAPI) async throws -> Void) {
+        if p.home == .mine { if var t = mine[p.id]?.tracks { edit(&t); mine[p.id]?.tracks = t }; return }
         let key = Self.key(p)
         var c = contents(of: p)
         guard !c.isLoading else { return }
@@ -303,11 +325,11 @@ extension AppModel {
     }
     func album(of t: Track) -> WaveCore.Collection? {
         guard let id = t.albumID, !t.album.isEmpty || isSample else { return nil }
-        return library.albums.first { $0.id == id } ?? (isSample ? nil : WaveCore.Collection(id: id, kind: .album, title: t.album, subtitle: t.artist, artwork: t.artwork))
+        return library.albums.first { $0.id == id } ?? (t.isTidals ? nil : ownLibrary(t.id).albums.first { $0.id == id }) ?? (isSample ? nil : WaveCore.Collection(id: id, kind: .album, title: t.album, subtitle: t.artist, artwork: t.artwork))
     }
     func artist(of t: Track) -> Artist? {
         guard let id = t.artistID else { return nil }
-        return library.artists.first { $0.id == id } ?? (isSample ? nil : Artist(id: id, name: t.artist.components(separatedBy: ", ")[0]))
+        return library.artists.first { $0.id == id } ?? (t.isTidals ? nil : ownLibrary(t.id).artists.first { $0.id == id }) ?? (isSample ? nil : Artist(id: id, name: t.artist.components(separatedBy: ", ")[0]))
     }
 }
 /// Collects pages on the main actor.

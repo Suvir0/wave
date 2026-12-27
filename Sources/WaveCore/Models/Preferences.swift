@@ -4,7 +4,7 @@ import Foundation
 public struct Preferences: Codable, Equatable, Sendable {
     public enum Glass: String, Codable, Sendable, CaseIterable { case clear = "Clear", frosted = "Frosted", solid = "Solid" }
     public enum SeekBar: String, Codable, Sendable, CaseIterable { case wave = "Wave", calm = "Calm wave", line = "Straight line", waveform = "Waveform" }
-    public enum StartPage: String, Codable, Sendable, CaseIterable { case home = "Home", search = "Search", songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists", stats = "Stats" }
+    public enum StartPage: String, Codable, Sendable, CaseIterable { case home = "Home", search = "Search", songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists", stats = "Stats", files = "My Files" }
     public enum DiscordStatus: String, Codable, Sendable, CaseIterable { case song = "Song", artist = "Artist", app = "App name" }
 
     public enum MenuBarText: String, Codable, Sendable, CaseIterable { case none = "Icon only", song = "Song", lyric = "Lyrics" }
@@ -32,7 +32,13 @@ public struct Preferences: Codable, Equatable, Sendable {
     public enum Power: String, Codable, Sendable, CaseIterable { case smooth = "Smoothest", balanced = "Balanced", saver = "Power saver" }
     /// The buttons at the end of the player.
     public enum PlayerButton: String, Codable, Sendable, CaseIterable { case like = "Like", lyrics = "Lyrics", queue = "Queue", sleep = "Sleep timer", share = "Share", volume = "Volume", speakers = "Speakers", mini = "Mini player", ambient = "Ambient mode", floating = "Floating lyrics" }
-    public enum SidebarItem: String, Codable, Sendable, CaseIterable { case home = "Home", search = "Search", songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists", stats = "Stats" }
+    public enum SidebarItem: String, Codable, Sendable, CaseIterable { case home = "Home", search = "Search", songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists", stats = "Stats", files = "My Files", server = "My Server" }
+    /// Which copy of a song plays when it's both a file and on Tidal.
+    public enum SourceOrder: String, Codable, Sendable, CaseIterable { case best = "Best quality", files = "My files", tidal = "Tidal" }
+    /// Which copy comes first when a song is both on this Mac and on the server.
+    public enum OwnOrder: String, Codable, Sendable, CaseIterable { case best = "Best quality", files = "This Mac", server = "Server" }
+    public enum SourceSide: String, Codable, Sendable, CaseIterable { case files = "My files", tidal = "Tidal" }
+    public enum TidalLimit: String, Codable, Sendable, CaseIterable { case low = "Low", high = "High", max = "Max" }
     public enum HomeSection: String, Codable, Sendable, CaseIterable { case tiles = "Playlist shortcuts", pins = "Pinned", mixes = "Made for you", recent = "Recently played", added = "Recently added" }
 
     // Colors
@@ -60,7 +66,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var tileCount = 8.0, shelfCount = 20.0
     // Songs
     public var rowHeight = 52.0
-    public var rowCovers = true, rowArtist = true, rowAlbum = true, rowTime = true, rowExplicit = true, rowLines = false, rowStripes = false
+    public var rowCovers = true, rowArtist = true, rowAlbum = true, rowTime = true, rowExplicit = true, rowLines = false, rowStripes = false, rowSource = true
     public var click = Click.single
     // Player
     public var playerStyle = PlayerStyle.floating, playerWidth = 1060.0, playerHeight = 62.0, playerCover = CoverShape.round
@@ -96,6 +102,16 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var hotKeys: [String: HotKey] = [:]
     // Listening
     public var keepsStats = true, lastFM = false
+    // Files and sources
+    public var musicFolders: [String] = []
+    public var sourceOrder = SourceOrder.best, sourceTie = SourceSide.files, ownOrder = OwnOrder.best, tidalLimit = TidalLimit.max
+    /// Files may play in place of Tidal's songs, and the other way around.
+    public var swapsToFiles = true, swapsToTidal = true
+    /// Only the same recording ID counts as the same song.
+    public var matchesStrictly = false
+    /// Songs that play from the server count as played there.
+    public var countsOnServer = true
+    public var mixesFiles = true, hidesCopies = true, shortestFile = 0.0
     // Mouse wheel
     public var glides = true
     public var glideDistance = 40.0
@@ -112,16 +128,16 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// What a theme file may change. Nothing here can affect the account, Discord, shortcuts or what's kept.
     public static let lookKeys: Set<String> = ["accentSource", "accentColor", "strongText", "glowAmount", "glass", "glassTint", "cornerScale", "cardWidth", "font", "fontName", "textScale", "animates", "animationSpeed",
         "sidebarOrder", "sidebarHidden", "sidebarIcons", "sidebarPins", "sidebarPlaylists", "sidebarCovers", "sidebarRow", "homeOrder", "homeHidden", "tileCount", "shelfCount",
-        "rowHeight", "rowCovers", "rowArtist", "rowAlbum", "rowTime", "rowExplicit", "rowLines", "rowStripes", "playerStyle", "playerWidth", "playerHeight", "playerCover", "playerModes", "playerTimes", "buttonOrder", "buttonsHidden",
+        "rowHeight", "rowCovers", "rowArtist", "rowAlbum", "rowTime", "rowExplicit", "rowLines", "rowStripes", "rowSource", "playerStyle", "playerWidth", "playerHeight", "playerCover", "playerModes", "playerTimes", "buttonOrder", "buttonsHidden",
         "seekBar", "seekThickness", "seekSpeed", "seekKnob", "showsQuality", "showsRemaining", "showsVolume", "stageCover", "stageCoverRight", "stageRound", "stageText", "stageAlbum", "stageShrinks", "stageBackdrop",
         "lyricScale", "lyricSideScale", "lyricFace", "lyricWeight", "lyricAlign", "lyricSpacing", "lyricWords", "lyricLift", "lyricAccent", "lyricBlur", "lyricDim", "lyricPosition"]
     /// Personal things that a reset or an imported settings file leaves alone.
-    public static let personalKeys: Set<String> = ["hotKeys", "measuresWaveform", "speakerTiming", "songTiming", "keepsStats", "lastFM", "discordOn", "discordID", "discordStatus", "discordCover", "discordAlbum", "discordTime", "discordLink"]
+    public static let personalKeys: Set<String> = ["hotKeys", "musicFolders", "countsOnServer", "measuresWaveform", "speakerTiming", "songTiming", "keepsStats", "lastFM", "discordOn", "discordID", "discordStatus", "discordCover", "discordAlbum", "discordTime", "discordLink"]
     /// How far each number can go, for the sliders and for files made by hand.
     public static let ranges: [WritableKeyPath<Self, Double> & Sendable: ClosedRange<Double>] = [\.glowAmount: 0...1.4, \.pictureDim: 0...0.95, \.pictureBlur: 0...1, \.glassTint: 0...2, \.cornerScale: 0...2.4, \.cardWidth: 110...300, \.textScale: 0.85...1.25, \.animationSpeed: 0.5...2.5,
         \.sidebarRow: 24...44, \.tileCount: 2...16, \.shelfCount: 5...40, \.rowHeight: 34...84, \.playerWidth: 640...1600, \.playerHeight: 52...84, \.seekThickness: 1.5...6, \.seekSpeed: 0.25...3, \.volumeStep: 1...20, \.skipSeconds: 5...60,
         \.stageCover: 0.5...1.4, \.lyricScale: 0.6...1.8, \.lyricSideScale: 0.7...1.6, \.lyricSpacing: 0.4...2, \.lyricBlur: 0...2, \.lyricDim: 0.1...0.7, \.lyricPosition: 0.15...0.6, \.lyricOffset: -2...2,
-        \.popupSeconds: 2...12, \.floatingScale: 0.7...1.8, \.ambientScale: 0.7...1.3, \.miniSize: 220...420, \.glideDistance: 15...100, \.coverMemory: 24...256]
+        \.popupSeconds: 2...12, \.floatingScale: 0.7...1.8, \.ambientScale: 0.7...1.3, \.miniSize: 220...420, \.glideDistance: 15...100, \.coverMemory: 24...256, \.shortestFile: 0...120]
     private mutating func tidy() {
         for (k, r) in Self.ranges { self[keyPath: k] = min(max(self[keyPath: k], r.lowerBound), r.upperBound) }
         speakerTiming = speakerTiming.mapValues { min(max($0, -3), 3) }; songTiming = songTiming.mapValues { min(max($0, -3), 3) }

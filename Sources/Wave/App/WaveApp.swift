@@ -11,12 +11,14 @@ struct WaveApp: App {
         .defaultSize(width: 1240, height: 780).windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Playlist…") { model.prompt = .create([]) }.keyboardShortcut("n").disabled(model.account != .signedIn || model.isSample)
+                Button("New Playlist…") { model.prompt = .create([]) }.keyboardShortcut("n")
+                Button("Add Music Folders…") { model.chooseFolders() }.keyboardShortcut("o")
             }
             CommandGroup(after: .appInfo) {
                 if model.account == .signedIn, !model.isSample { Button("Refresh Library") { model.loadLibrary() }; Button("Disconnect Tidal Library") { model.disconnectLibrary() } }
                 else if !model.isSample { Button("Connect Tidal Library…") { model.connectLibrary() }.disabled(model.auth == nil) }
             }
+            CommandGroup(after: .textEditing) { Button("Find in Playlist") { model.findInPlaylist() }.keyboardShortcut("f").disabled(model.openPlaylist == nil) }
             CommandGroup(after: .toolbar) {
                 Button("Command Bar") { model.isCommandBarOpen.toggle() }.keyboardShortcut("k")
                 Button("Now Playing") { withAnimation(.smooth(duration: 0.4)) { model.isStageOpen.toggle() } }.keyboardShortcut("f", modifiers: [.command, .shift])

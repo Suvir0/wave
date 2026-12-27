@@ -71,11 +71,11 @@ struct QualityBadge: View {
     var format: StreamFormat
     var body: some View {
         if !format.detail.isEmpty {
-            Text(format.detail).font(.ui(size: 11, weight: .medium)).monospacedDigit()
+            HStack(spacing: 4) { if format.isFile || format.isOnServer { Image(systemName: format.isFile ? "internaldrive" : "server.rack").font(.ui(size: 9, weight: .medium)) }; Text(format.detail) }.font(.ui(size: 11, weight: .medium)).monospacedDigit()
                 .foregroundStyle(Color.inkSoft).lineLimit(1).fixedSize()
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.hairline))
-                .help("\(format.name) quality\(format.codec.map { ", \($0.uppercased())" } ?? "")")
+                .help(format.isFile ? "Playing your file, \(format.codec ?? "")" : format.isOnServer ? "Playing from your server, \(format.codec ?? "")" : "\(format.name) quality\(format.codec.map { ", \($0.uppercased())" } ?? "")")
         }
     }
 }
