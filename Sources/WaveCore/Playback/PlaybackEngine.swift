@@ -69,4 +69,6 @@ public protocol PlaybackEngine: AnyObject {
     func toggleShuffle()
     func setRepeat(_ mode: RepeatMode)
     func toggleLike()
+    /// Drops what comes after the current song.
+    func keepOnlyCurrent()
 }

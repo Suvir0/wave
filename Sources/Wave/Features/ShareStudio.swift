@@ -103,7 +103,7 @@ struct ShareStudio: View {
                 Button("Save") { save() }.buttonStyle(GlassButtonStyle(height: 34))
                 if isRecap, !moves { Button("Save All") { saveAll() }.buttonStyle(GlassButtonStyle(height: 34)) }
                 Menu {
-                    if let content { Button("Copy Tidal Link") { model.copyLink(content.link) } }
+                    if let link = content?.link { Button("Copy Tidal Link") { model.copyLink(link) } }
                     if let any { Button("Copy Link for Any Music App") { model.copyLink(any) } }
                     if let track { Button("Copy Song and Artist") { Share.copy("\(track.title) by \(track.artist)") } }
                 } label: { Image(systemName: "link").font(.ui(size: 13, weight: .semibold)) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Copy a link").help("Copy a link")

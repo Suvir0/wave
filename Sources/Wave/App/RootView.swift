@@ -73,7 +73,7 @@ struct NoticeView: View {
                 }
                 .padding(.horizontal, 18).padding(.vertical, 10).surface(.capsule, heavy: true)
                 .padding(.bottom, 100).transition(.opacity.combined(with: .offset(y: 8))).id(n.id)
-                .task {
+                .task(id: n.id) { // One notice can take another's place, and each needs its own time.
                     AccessibilityNotification.Announcement(n.text).post()
                     try? await Task.sleep(for: .seconds(n.action == nil ? 3 : 7))
                     if !Task.isCancelled, model.notice?.id == n.id { model.notice = nil }
@@ -96,15 +96,16 @@ struct PlaylistPrompts: ViewModifier {
             .onChange(of: p) { if case .rename(let c) = p { name = c.title } else { name = "" } }
             .alert("New Playlist", isPresented: shows(creating)) {
                 TextField("Name", text: $name); Button("Cancel", role: .cancel) {}
-                Button("Create") { [songs] in model.createPlaylist(named: trimmed, adding: songs) }.disabled(trimmed.isEmpty)
-            }
+                if model.canUseTidal { Button("Create on Tidal") { [songs] in model.createPlaylist(named: trimmed, adding: songs) }.disabled(trimmed.isEmpty) }
+                Button(model.canUseTidal ? "Create on This Mac" : "Create") { [songs] in model.createOwnPlaylist(named: trimmed, adding: songs) }.disabled(trimmed.isEmpty)
+            } message: { Text(model.canUseTidal ? "A playlist on this Mac can mix your files with Tidal's songs. One on Tidal is on all your devices." : "This playlist is kept on this Mac.") }
             .alert("Rename Playlist", isPresented: shows(renaming != nil), presenting: renaming) { c in
                 TextField("Name", text: $name); Button("Cancel", role: .cancel) {}
                 Button("Rename") { model.rename(c, to: trimmed) }.disabled(trimmed.isEmpty)
             }
             .alert("Delete “\(deleting?.title ?? "")”?", isPresented: shows(deleting != nil), presenting: deleting) { c in
                 Button("Cancel", role: .cancel) {}; Button("Delete Playlist", role: .destructive) { model.delete(c) }
-            } message: { _ in Text("This deletes it from your Tidal account. You can't undo this.") }
+            } message: { c in Text(c.home == .mine ? "The songs stay where they are. You can't undo this." : "This deletes it from your Tidal account. You can't undo this.") }
     }
 }
 
@@ -145,6 +146,8 @@ struct StatusBanner: View {
     var message: (String, String?)? {
         switch model.status {
         case .ready: nil
+        // Without a Tidal account, files are all there is to play.
+        case .notInstalled where model.hasOwnSongs, .connecting where model.hasOwnSongs && model.account != .signedIn: nil
         case .connecting: ("Connecting to Tidal…", nil)
         case .notInstalled: ("Wave plays through the Tidal app. Install it, then try again.", "Try Again")
         case .needsRestart: ("Tidal is already open. Wave needs to restart it to take control, which stops what's playing.", "Restart Tidal")
@@ -157,9 +160,11 @@ struct StatusBanner: View {
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
     var body: some View {
+        VStack(spacing: 0) {
         ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                let shown = model.prefs.sidebarOrder.filter { !model.prefs.sidebarHidden.contains($0) }.compactMap(Preferences.SidebarItem.init)
+            // Lazy, because people have a lot of playlists and every row on screen is laid out again as the window resizes.
+            LazyVStack(alignment: .leading, spacing: 2) {
+                let shown = model.prefs.sidebarOrder.filter { !model.prefs.sidebarHidden.contains($0) }.compactMap(Preferences.SidebarItem.init).filter { $0 != .server || model.hasServer }
                 ForEach(Array(shown.enumerated()), id: \.element) { n, item in
                     // Home and Search stand apart from the library for as long as they come first.
                     if n > 0, item.isLibrary, shown[..<n].allSatisfy({ !$0.isLibrary }) { header("Library") }
@@ -175,27 +180,28 @@ struct Sidebar: View {
                 if model.prefs.sidebarPlaylists {
                 HStack(spacing: 0) {
                     header("Playlists"); Spacer()
-                    if model.account == .signedIn, !model.isSample { Menu { Button("New Playlist…") { model.prompt = .create([]) }; Button("New Folder…") { model.folderPrompt = .create(nil) } } label: { Image(systemName: "plus").font(.ui(size: 11, weight: .medium)).foregroundStyle(Color.inkSoft).frame(width: 26, height: 26).contentShape(.rect) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("New playlist or folder").padding(.top, 14) }
+                    Menu { Button("New Playlist…") { model.prompt = .create([]) }; Button("New Folder…") { model.folderPrompt = .create(nil) } } label: { Image(systemName: "plus").font(.ui(size: 11, weight: .medium)).foregroundStyle(Color.inkSoft).frame(width: 26, height: 26).contentShape(.rect) }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("New playlist or folder").padding(.top, 14)
                 }
                 ForEach(model.local.folders) { f in
-                    let inside = f.playlists.compactMap { id in model.library.playlists.first { $0.id == id } }
+                    let inside = f.playlists.compactMap { id in model.all.playlists.first { $0.id == id } }
                     SidebarRow(selected: false) { withAnimation(.smooth(duration: 0.2)) { change(f) { $0.isOpen.toggle() } } } label: {
                         Image(systemName: "folder").font(.ui(size: 13, weight: .medium)).frame(width: 22); Text(f.name).lineLimit(1); Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.ui(size: 9, weight: .bold)).foregroundStyle(Color.inkSoft).rotationEffect(.degrees(f.isOpen ? 90 : 0))
                     }
                     .accessibilityValue(f.isOpen ? "Open" : "Closed")
                     .contextMenu { Button("Rename Folder…") { model.folderPrompt = .rename(f) }; Button("Remove Folder") { model.local.folders.removeAll { $0.id == f.id } } }
-                    .dropDestination(for: String.self) { ids, _ in for id in ids where model.library.playlists.contains(where: { $0.id == id }) { model.local.move(playlist: id, to: f.id) }; return true }
+                    .dropDestination(for: String.self) { ids, _ in for id in ids where model.all.playlists.contains(where: { $0.id == id }) { model.local.move(playlist: id, to: f.id) }; return true }
                     if f.isOpen { ForEach(inside) { playlist($0).padding(.leading, 16) } }
                 }
-                ForEach(model.local.loose(model.library.playlists)) { playlist($0) }
+                ForEach(model.local.loose(model.all.playlists)) { playlist($0) }
                 }
             }.padding(10)
-        }.scrollEdgeEffectStyle(.soft, for: .top).background { Look.current.colors.sidebar.color.ignoresSafeArea() }
-        .safeAreaInset(edge: .bottom) { SettingsLink { SidebarLabel(selected: false) { Image(systemName: "gearshape").font(.ui(size: 13, weight: .medium)).frame(width: 22); Text("Settings") } }.buttonStyle(.plain).padding(10) }
+        }.scrollEdgeEffectStyle(.soft, for: .top)
+        SettingsLink { SidebarLabel(selected: false) { Image(systemName: "gearshape").font(.ui(size: 13, weight: .medium)).frame(width: 22); Text("Settings") } }.buttonStyle(.plain).padding(10)
+        }.background { Look.current.colors.sidebar.color.ignoresSafeArea() }
     }
     private func playlist(_ p: WaveCore.Collection) -> some View {
-        SidebarRow(selected: model.root == .collection(p) && model.path.isEmpty) { model.root = .collection(p); model.path = [] } label: {
+        SidebarRow(selected: model.root.collectionID == p.id && model.path.isEmpty) { model.root = .collection(p); model.path = [] } label: {
             if model.prefs.sidebarCovers { ArtworkView(artwork: p.artwork, radius: 4, size: .small).frame(width: 22) }; Text(p.title).lineLimit(1)
         }.contextMenu { CollectionMenu(item: p) }.onHover { if $0 { model.warm(p) } }.draggable(p.id)
     }
@@ -216,8 +222,8 @@ struct Sidebar: View {
 }
 extension Preferences.SidebarItem {
     var isLibrary: Bool { self != .home && self != .search }
-    var symbol: String { switch self { case .home: "house"; case .search: "magnifyingglass"; case .songs: "music.note"; case .albums: "square.stack"; case .artists: "music.microphone"; case .playlists: "music.note.list"; case .stats: "chart.bar" } }
-    var route: Route { switch self { case .home: .home; case .search: .search; case .songs: .songs; case .albums: .albums; case .artists: .artists; case .playlists: .playlists; case .stats: .stats } }
+    var symbol: String { switch self { case .home: "house"; case .search: "magnifyingglass"; case .songs: "music.note"; case .albums: "square.stack"; case .artists: "music.microphone"; case .playlists: "music.note.list"; case .stats: "chart.bar"; case .files: "internaldrive"; case .server: "server.rack" } }
+    var route: Route { switch self { case .home: .home; case .search: .search; case .songs: .songs; case .albums: .albums; case .artists: .artists; case .playlists: .playlists; case .stats: .stats; case .files: .files; case .server: .server } }
 }
 /// Speeds up, slows down or switches off every animation below it.
 struct Motion: ViewModifier {

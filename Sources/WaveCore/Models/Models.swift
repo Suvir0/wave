@@ -31,6 +31,8 @@ public struct Track: Savable, Hashable, Codable {
     public var savedID: String?
     /// The recording's international ID, the same across releases.
     public var isrc: String?
+    /// How good it sounds. For Tidal's songs, the best version Tidal says it has.
+    public var quality: AudioQuality?
     /// True when Tidal can't stream this release.
     public var isUnavailable: Bool { get { unavailable ?? false } set { unavailable = newValue ? true : nil } }
     private var unavailable: Bool? // Optional so that songs saved by older versions still load.
@@ -94,8 +96,13 @@ public struct StreamFormat: Hashable, Sendable, Codable {
     public var codec: String?
     public var bitDepth: Int?
     public var sampleRate: Int?
-    public init(tier: String? = nil, codec: String? = nil, bitDepth: Int? = nil, sampleRate: Int? = nil) {
-        self.tier = tier; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate
+    public var kbps: Int?
+    /// True when it's a file on this Mac.
+    public var isFile: Bool
+    /// True when it comes from the person's own server.
+    public var isOnServer: Bool
+    public init(tier: String? = nil, codec: String? = nil, bitDepth: Int? = nil, sampleRate: Int? = nil, kbps: Int? = nil, isFile: Bool = false, isOnServer: Bool = false) {
+        self.tier = tier; self.codec = codec; self.bitDepth = bitDepth; self.sampleRate = sampleRate; self.kbps = kbps; self.isFile = isFile; self.isOnServer = isOnServer
     }
     public var name: String {
         switch tier {
@@ -113,6 +120,7 @@ public struct StreamFormat: Hashable, Sendable, Codable {
             let k = Double(sampleRate) / 1000
             parts.append((k == k.rounded() ? String(Int(k)) : String(format: "%.1f", k)) + " kHz")
         }
+        if parts.isEmpty, isFile || isOnServer { return [codec, kbps.map { "\($0) kbps" }].compactMap(\.self).joined(separator: " ") }
         return parts.isEmpty ? name : parts.joined(separator: " ")
     }
 }

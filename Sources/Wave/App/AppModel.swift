@@ -1,10 +1,13 @@
+import Network
 import SwiftUI
 import WaveCore
 
 enum Route: Hashable {
-    case home, search, songs, albums, artists, playlists, stats
+    case home, search, songs, albums, artists, playlists, stats, files, server
     case collection(WaveCore.Collection)
     case artist(Artist)
+    /// Playlists change their song count, so pages are recognized by ID.
+    var collectionID: String? { if case .collection(let c) = self { c.id } else { nil } }
 }
 enum SidePanel: String { case lyrics, queue }
 
@@ -45,8 +48,40 @@ final class AppModel {
     @ObservationIgnored var coverAccent: Hex?
     @ObservationIgnored var saving: [String: Task<Void, Never>] = [:]
     var discordStatus = DiscordPresence.Status.off
-    var library = Library()
-    var account = Account.restoring
+    var library = Library() { didSet { libraryVersion += 1 } }
+    var account = Account.restoring { didSet { if account != oldValue { finder.search = account == .signedIn ? api.map { api in { try await api.match($0, strictly: $1) } } : nil; if account == .signedOut { finder.forgetTidal() } } } }
+    /// Songs in the music folders on this Mac.
+    var files = FileLibrary() { didSet { filesVersion += 1 } }
+    /// Songs on the person's own server.
+    var server = FileLibrary() { didSet { serverVersion += 1 } }
+    /// The server's songs that aren't also files here.
+    var serverExtras = SearchResults() { didSet { serverVersion += 1 } }
+    var serverLogin: ServerLogin?
+    var serverState = ServerState.off
+    var serverLikes: Set<String> = []
+    @ObservationIgnored var serverVersion = 0
+    @ObservationIgnored var serverMusic = ServerMusic()
+    @ObservationIgnored var isServerAway = false
+    @ObservationIgnored var serverTask: Task<Void, Never>?
+    @ObservationIgnored var serverCheck: Task<Void, Never>?
+    @ObservationIgnored var fromServer: (track: String, song: String)?
+    @ObservationIgnored let serverPath = NWPathMonitor()
+    @ObservationIgnored let musicServer: MusicServer
+    /// Playlists and likes kept in Wave.
+    var mine = OwnLists() { didSet { if mine != oldValue { mineVersion += 1; saveMine() } } }
+    /// Set while the music folders are being read.
+    var scan: Scan?
+    var unreadable = 0
+    @ObservationIgnored var libraryVersion = 0
+    @ObservationIgnored var filesVersion = 0
+    @ObservationIgnored var mineVersion = 0
+    @ObservationIgnored var merged: (key: String, library: Library)?
+    @ObservationIgnored var lastFound = FileScanner.Found()
+    @ObservationIgnored var scanTask: Task<Void, Never>?
+    @ObservationIgnored let finder: SourceFinder
+    @ObservationIgnored let scanner: FileScanner
+    @ObservationIgnored let watcher = FolderWatcher()
+    @ObservationIgnored let nowPlaying = NowPlaying()
     /// Every liked release behind a song in the library, since a dead release and its replacement show as one.
     var likedReleases: [String: Set<String>] = [:]
     var isLoadingLibrary = false
@@ -82,7 +117,8 @@ final class AppModel {
     @ObservationIgnored var loads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var libraryEdits = 0
     @ObservationIgnored var playTurn = UUID()
-    @ObservationIgnored let engine: any PlaybackEngine
+    @ObservationIgnored let engine: MixedEngine
+    var tidalApp: TidalAppEngine? { engine.tidal as? TidalAppEngine }
     @ObservationIgnored private let lyricsSource = LRCLIB()
     /// The last song and heart Tidal confirmed.
     @ObservationIgnored private var confirmed: (id: String, liked: Bool)?
@@ -96,19 +132,24 @@ final class AppModel {
 
     init() {
         isSample = ProcessInfo.processInfo.arguments.contains("--sample")
+        let args = ProcessInfo.processInfo.arguments
+        func arg(_ n: String) -> String? { args.firstIndex(of: n).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
+        var p = Preferences(saved: isSample ? arg("--prefs").map { Data($0.utf8) } : UserDefaults.standard.data(forKey: "preferences"))
+        if isSample, let folder = arg("--files") { p.musicFolders = [folder] }
+        finder = SourceFinder(rules: SourceRules(p))
         waveforms = Waveforms(isSample: isSample)
-        engine = isSample ? MockEngine() : TidalAppEngine()
+        engine = MixedEngine(tidal: isSample ? MockEngine() : TidalAppEngine(), files: FilePlayer())
+        musicServer = MusicServer(file: isSample ? nil : Files.server)
+        scanner = FileScanner(store: isSample ? nil : Files.folder)
         auth = isSample ? nil : Self.clientID().map { TidalAuth(clientID: $0) }
         api = auth.map { TidalAPI(auth: $0) }
         if isSample { library = .sample; account = .signedIn; local = .sample; plays = SampleLibrary.plays }
-        else { local = Self.savedLocal(); plays = Self.savedPlays() }
-        let args = ProcessInfo.processInfo.arguments
-        func arg(_ n: String) -> String? { args.firstIndex(of: n).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
+        else { local = Self.savedLocal(); plays = Self.savedPlays(); mine = Self.savedMine() }
         theme = ThemeChoice(rawValue: arg("--theme") ?? UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system
-        prefs = Preferences(saved: isSample ? arg("--prefs").map { Data($0.utf8) } : UserDefaults.standard.data(forKey: "preferences"))
+        prefs = p
         themes = isSample ? [] : Self.savedThemes()
         if let t = arg("--look") { prefs.themeID = t }
-        root = switch prefs.startPage { case .home: .home; case .search: .search; case .songs: .songs; case .albums: .albums; case .artists: .artists; case .playlists: .playlists; case .stats: .stats }
+        root = switch prefs.startPage { case .home: .home; case .search: .search; case .songs: .songs; case .albums: .albums; case .artists: .artists; case .playlists: .playlists; case .stats: .stats; case .files: .files }
         applyLook()
         switch arg("--screen") {
         case "stage": isStageOpen = true
@@ -119,6 +160,8 @@ final class AppModel {
         case "albums": root = .albums
         case "search": root = .search; searchText = "glass"
         case "stats": root = .stats
+        case "files": root = .files
+        case "server": root = .server
         case "repeats": cleaning = SampleLibrary.playlists[0]
         case "recap": share = .recap(ListeningStats(plays, .year), Self.recapTitle(.year))
         case "command": isCommandBarOpen = true
@@ -145,18 +188,25 @@ final class AppModel {
             self.player.update(new)
             if new.isSettled, new.isPlaying, let now = new.current, now.id != old?.id || self.recent.first?.id != now.id { self.remember(now) }
             // Liking the current song goes through the player, so the library follows it.
-            if !self.isSample, self.account == .signedIn, !self.isLoadingLibrary, let now = new.current, new.isSettled, let was = self.confirmed, was.id == now.id, new.isLiked != was.liked { self.setLiked(new.isLiked, now) }
+            if !self.isSample, self.account == .signedIn, !self.isLoadingLibrary, let now = new.current, now.isTidals, new.isSettled, let was = self.confirmed, was.id == now.id, new.isLiked != was.liked { self.setLiked(new.isLiked, now) }
             if new.isSettled { self.confirmed = new.current.map { ($0.id, new.isLiked) } }
             if new.current?.id != old?.id || new.current?.title != old?.title { self.loadLyrics() }
             if new.current?.artwork != old?.artwork { self.followCover() }
-            if new.isSettled { self.tellDiscord(); self.listen(to: new); self.overlays.songChanged() }
+            if new.isSettled { self.tellDiscord(); self.listen(to: new); self.followServerPlay(new); self.overlays.songChanged() }
             self.followWaveform(settled: new.isSettled)
+            if new.isSettled { self.nowPlaying.follow(self.player, isOn: self.prefs.inIsland && self.engine.file != nil) }
             if self.isSettled != new.isSettled { self.isSettled = new.isSettled }
         }
         engine.onStatus = { [weak self] in self?.status = $0 }
         engine.onFailure = { [weak self] in self?.notice = Notice(text: $0) }
         speakers.onChange = { [weak self] in self?.matchSpeaker() }; speakers.start(); matchSpeaker()
         engine.isLiked = { [weak self] in self?.isLiked($0) ?? false }
+        engine.choose = { [finder] in finder.choice($0) }; engine.look = { [finder] in await finder.look($0) }
+        engine.likeByHand = { [weak self] in self?.toggleLike($0) }
+        nowPlaying.run = { [weak self] in self?.run($0) }; nowPlaying.seek = { [weak self] in self?.engine.seek(to: $0) }
+        engine.onServerTrouble = { [weak self] in self?.checkServer() }
+        Task { await startFiles() }
+        Task { await startServer() }
         async let restored: Void = restoreAccount()
         await engine.start()
         await restored
@@ -172,8 +222,13 @@ final class AppModel {
     private func loadLyrics() {
         lyricsTask?.cancel(); lyrics = nil; isFindingLyrics = false
         guard let track = player.current, !track.title.isEmpty else { return }
-        if isSample { lyrics = SampleLibrary.lyrics; return }
+        let file = file(for: track)?.url, far = serverLogin.flatMap { l in serverSong(for: track)?.remote.map { ($0.id, l) } }
+        if isSample, file == nil, far == nil { lyrics = SampleLibrary.lyrics; return }
         lyricsTask = Task {
+            // Words kept with the file come first.
+            if let file, let own = await MusicFile.lyrics(for: file) { if !Task.isCancelled { lyrics = own }; return }
+            if let far, let own = await musicServer.lyrics(far.0, far.1) { if !Task.isCancelled { lyrics = own }; return }
+            if isSample || Task.isCancelled { return }
             if let ready = await lyricsSource.ready(for: track) { if !Task.isCancelled { lyrics = ready }; return }
             isFindingLyrics = true
             try? await Task.sleep(for: .milliseconds(250)) // Skipping quickly shouldn't send a request per song.
@@ -189,15 +244,15 @@ final class AppModel {
     }
     /// Starts loading a page when the pointer rests on its link, so it's there by the time it's clicked.
     func warm(_ c: WaveCore.Collection) {
-        guard !isSample else { return }
+        guard !isSample, c.home == .tidal else { return }
         warming?.cancel()
         warming = Task { try? await Task.sleep(for: .milliseconds(120)); if !Task.isCancelled { Task { await load(c) } } }
     }
     /// Reading the status makes this update when Tidal comes back.
     var islandNeedsRestart: Bool { status == .ready && engine.islandNeedsRestart }
-    func restartTidal() { guard let tidal = engine as? TidalAppEngine else { return }; Task { await tidal.restartTidal() } }
+    func restartTidal() { guard let tidal = tidalApp else { return }; Task { await tidal.restartTidal() } }
     func fixConnection() {
-        guard let tidal = engine as? TidalAppEngine else { return }
+        guard let tidal = tidalApp else { return }
         switch status {
         case .signedOut: tidal.showTidal()
         case .needsRestart: Task { await tidal.restartTidal() }
@@ -212,6 +267,7 @@ final class AppModel {
         if prefs.accentSource != old.accentSource { followCover() }
         if prefs.speakerTiming != old.speakerTiming { matchSpeaker() }
         if prefs.pictureBlur != old.pictureBlur { blurPicture() }
+        filesPrefsChanged(from: old)
     }
     private func applyPrefs() {
         applyLook()
@@ -228,7 +284,10 @@ final class AppModel {
         Task { await discord.use(id) }
         tellDiscord()
     }
-    private func followWaveform(settled: Bool) { if !isSample { waveforms.follow(player, isSettled: settled, isOn: prefs.seekBar == .waveform && prefs.measuresWaveform) } }
+    private func followWaveform(settled: Bool) {
+        let shows = prefs.seekBar == .waveform, file = engine.file
+        if !isSample || file != nil { waveforms.follow(player, isSettled: settled, isOn: shows && prefs.measuresWaveform && file == nil, file: shows ? file : nil, kind: player.current.flatMap { serverSong(for: $0)?.remote?.kind }) }
+    }
     /// Discord hears only about real changes: another song, a pause or a jump.
     private func tellDiscord() {
         guard !isSample, prefs.discordOn else { return }

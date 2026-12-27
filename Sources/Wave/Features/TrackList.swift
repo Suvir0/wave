@@ -30,8 +30,8 @@ final class SongListView: NSView {
         var tracks: [Track] = [], all: [Track] = [], numbered = false, playlist: WaveCore.Collection?, current: String?, isPlaying = false, height: CGFloat = 52, corners = 1.0, style = Style(Preferences()), look = 0
     }
     /// What a row shows.
-    struct Style: Equatable { var covers, artist, album, time, explicit, lines, stripes, double: Bool
-        init(_ p: Preferences) { covers = p.rowCovers; artist = p.rowArtist; album = p.rowAlbum; time = p.rowTime; explicit = p.rowExplicit; lines = p.rowLines; stripes = p.rowStripes; double = p.click == .double }
+    struct Style: Equatable { var covers, artist, album, time, explicit, source, lines, stripes, double: Bool
+        init(_ p: Preferences) { covers = p.rowCovers; artist = p.rowArtist; album = p.rowAlbum; time = p.rowTime; explicit = p.rowExplicit; source = p.rowSource; lines = p.rowLines; stripes = p.rowStripes; double = p.click == .double }
     }
     private var rowHeight: CGFloat { content.height }
     private static let spare = 8
@@ -74,10 +74,13 @@ final class SongListView: NSView {
         if wider { for r in rows.values { r.setFrameSize(.init(width: s.width, height: rowHeight)); r.needsLayout = true; r.needsDisplay = true } }
         layoutRows()
     }
+    // Every row is drawn again at each step of a resize, so the ones out of sight wait until it's over.
+    override func viewWillStartLiveResize() { super.viewWillStartLiveResize(); layoutRows() }
+    override func viewDidEndLiveResize() { super.viewDidEndLiveResize(); layoutRows() }
     private func layoutRows() {
         guard bounds.width > 0 else { return }
         let seen = clip.map { convert($0.bounds, from: $0) } ?? NSRect(x: 0, y: 0, width: bounds.width, height: 3000)
-        let first = max(0, Int(seen.minY / rowHeight) - Self.spare), last = min(content.tracks.count, Int(seen.maxY / rowHeight) + 1 + Self.spare)
+        let spare = inLiveResize ? 0 : Self.spare, first = max(0, Int(seen.minY / rowHeight) - spare), last = min(content.tracks.count, Int(seen.maxY / rowHeight) + 1 + spare)
         let wanted = first..<max(first, last)
         for (i, r) in rows where !wanted.contains(i) && i != dragged { rows[i] = nil; r.isHidden = true; unused.append(r) }
         for i in wanted where rows[i] == nil {
@@ -112,7 +115,7 @@ final class SongListView: NSView {
         guard new != hovered else { return }
         let old = hovered; hovered = new
         for i in [old, new].compactMap(\.self) where i < content.tracks.count { if let r = rows[i] { mark(r, i) } }
-        toolTip = new.flatMap { content.tracks[$0].isUnavailable ? "Tidal can't stream this song any more" : nil }
+        toolTip = new.flatMap { content.tracks[$0].isUnavailable ? content.tracks[$0].isFile ? "The drive or folder with this file isn't connected" : content.tracks[$0].isOnServer ? "Your server is out of reach, or macOS can't play this kind of file" : "Tidal can't stream this song any more" : nil }
     }
     /// Nothing lights up while rows are sliding past the pointer.
     private func scrolled() {
@@ -262,7 +265,7 @@ final class SongRowView: NSView {
             let s = "\(number)" as NSString, a: [NSAttributedString.Key: Any] = [.font: fonts.index, .foregroundColor: soft], w = s.size(withAttributes: a).width
             s.draw(at: .init(x: 10 + art / 2 - w / 2, y: mid - 8), withAttributes: a)
         }
-        let font = isCurrent ? fonts.bold : fonts.title, marked = t.isExplicit && look.explicit, badge = marked ? 19.0 : 0, top = look.artist ? mid - up : mid - up / 2
+        let font = isCurrent ? fonts.bold : fonts.title, marked = t.isExplicit && look.explicit, owned = !t.isTidals && look.source, badge = (marked ? 19.0 : 0) + (owned ? 19 : 0), top = look.artist ? mid - up : mid - up / 2
         if look.lines { colors.line.ns.setFill(); NSRect(x: left, y: height - 1, width: bounds.width - left - 10, height: 1).fill(using: .sourceOver) }
         put(t.title, font, isCurrent ? Look.current.accent.ns : ink, .init(x: left, y: top, width: column - badge, height: up + 1))
         if marked {
@@ -271,9 +274,21 @@ final class SongRowView: NSView {
             let a: [NSAttributedString.Key: Any] = [.font: fonts.badge, .foregroundColor: colors.canvas.ns], e = ("E" as NSString).size(withAttributes: a)
             ("E" as NSString).draw(at: .init(x: box.midX - e.width / 2, y: box.midY - e.height / 2), withAttributes: a)
         }
+        if owned, let mark = Self.mark(t.isFile ? "internaldrive" : "server.rack", soft) {
+            let w = min(ceil((t.title as NSString).size(withAttributes: [.font: font]).width), column - badge)
+            mark.draw(in: NSRect(x: left + w + (marked ? 25 : 6), y: top + (up - mark.size.height) / 2, width: mark.size.width, height: mark.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
         if look.artist { put(t.artist, fonts.small, soft, .init(x: left, y: mid + 1, width: column, height: low)) }
         if number == nil, look.album { put(t.album, fonts.small, soft, .init(x: left + column + 14, y: mid - low / 2, width: column, height: low)) }
         if look.time { put(t.duration.clock, fonts.digits, soft, .init(x: end - time, y: mid - low / 2, width: time, height: low), Self.right) }
+    }
+
+    /// Marks a song that's a file on this Mac or on the server.
+    private static var marks: [String: NSImage] = [:]
+    private static func mark(_ symbol: String, _ c: NSColor) -> NSImage? {
+        let c = NSColor(cgColor: c.cgColor) ?? c, key = "\(symbol) \(c)"
+        if let d = marks[key] { return d }
+        let d = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .medium).applying(.init(paletteColors: [c]))); marks[key] = d; return d
     }
 
     // MARK: VoiceOver

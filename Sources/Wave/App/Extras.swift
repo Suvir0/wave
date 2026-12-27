@@ -5,7 +5,7 @@ import WaveCore
 /// Files Wave keeps for good, unlike its caches.
 enum Files {
     static let folder = URL.applicationSupportDirectory.appending(path: "local.wave.player")
-    static let local = folder.appending(path: "local.json"), plays = folder.appending(path: "plays.jsonl"), scrobbles = folder.appending(path: "scrobbles.json"), waveforms = folder.appending(path: "waveforms.json")
+    static let local = folder.appending(path: "local.json"), mine = folder.appending(path: "playlists.json"), server = folder.appending(path: "server.json"), plays = folder.appending(path: "plays.jsonl"), scrobbles = folder.appending(path: "scrobbles.json"), waveforms = folder.appending(path: "waveforms.json")
     static func write(_ d: Data, to u: URL) throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try d.write(to: u, options: .atomic) }
 }
 
@@ -19,7 +19,7 @@ extension AppModel {
     func listen(to s: PlayerSnapshot) {
         guard !isSample else { return }
         let r = meter.update(s.current, isPlaying: s.isPlaying, position: s.position(at: .now), at: .now)
-        if let p = r.ended { record(p); if prefs.lastFM, p.isScrobble { scrobble(p) } }
+        if let p = r.ended { record(p); countOnServer(p); if prefs.lastFM, p.isScrobble { scrobble(p) } }
         if r.started, prefs.lastFM, let t = s.current, !t.title.isEmpty { Task { await lastFM.nowPlaying(t) } }
     }
     private func record(_ p: Play) {
@@ -143,6 +143,7 @@ extension AppModel {
     }
     func removeDuplicates(_ t: [Track], from p: WaveCore.Collection) async -> Bool {
         let gone = Set(t.compactMap(\.entryID)), key = Self.key(p)
+        if p.home == .mine { mine[p.id]?.tracks.removeAll { gone.contains($0.entryID ?? "") }; return true }
         guard let api else { contents[key] = contents(of: p); contents[key]?.tracks.removeAll { gone.contains($0.entryID ?? "") }; return true }
         do { for t in t { try await api.remove(t, fromPlaylist: p.id); contents[key]?.tracks.removeAll { $0.entryID == t.entryID } }; return true }
         catch { report(error); await load(p, again: true); return false }

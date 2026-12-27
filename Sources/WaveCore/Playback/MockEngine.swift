@@ -79,6 +79,7 @@ public final class MockEngine: PlaybackEngine {
         state.currentIndex = QueueMath.currentIndex(state.currentIndex, removing: i)
         publish()
     }
+    public func keepOnlyCurrent() { state.queue = Array(state.queue.prefix(state.currentIndex + 1)); publish() }
     public func setVolume(_ value: Double) { state.volume = min(max(0, value), 1); publish() }
     public func toggleShuffle() {
         state.isShuffled.toggle()

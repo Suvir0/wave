@@ -96,6 +96,7 @@ enum Bridge {
         shuffle: () => d('playQueue/TOGGLE_SHUFFLE'), repeat: r => d('playQueue/SET_REPEAT_MODE', r),
         move: ([a, b]) => d('playQueue/MOVE_TRACK', { fromIndex: a, toIndex: b > a ? b + 1 : b }), remove: uid => {
           const e = store.getState().playQueue.elements.find(e => String(e.uid) === uid); if (e) d('playQueue/REMOVE_ELEMENT', { uid: e.uid }); },
+        trim: () => { const q = store.getState().playQueue; for (const e of q.elements.slice(q.currentIndex + 1)) d('playQueue/REMOVE_ELEMENT', { uid: e.uid }); },
         jump: ({ index, id }) => {
           // Skipping ahead in a list that hasn't started yet just changes where it starts.
           if (pending) { if (String(pending.ids[index]) === id) start(pending.ids, index); return; }

@@ -22,7 +22,7 @@ struct JSONAPIDocument: Decodable, Sendable {
         struct File: Decodable { struct Meta: Decodable { var width: Int? }; var href: URL; var meta: Meta? }
         struct Suggestion: Decodable { var query: String }
         var title: String?, name: String?, version: String?, duration: String?, explicit: Bool?
-        var releaseDate: String?, country: String?, playlistType: String?, albumType: String?, isrc: String?, availability: [String]?, numberOfItems: Int?
+        var releaseDate: String?, country: String?, playlistType: String?, albumType: String?, isrc: String?, availability: [String]?, mediaTags: [String]?, numberOfItems: Int?
         var files: [File]?, suggestions: [Suggestion]?
     }
     struct OneOrMany<T: Decodable & Sendable>: Decodable, Sendable {
@@ -61,7 +61,7 @@ struct ResourceIndex: Sendable {
         let album = linked(r, "albums").first
         var t = Track(id: r.id, title: titled(a), artist: names(r), artistID: linked(r, "artists").first?.id, album: album?.attributes?.title ?? "", albumID: album?.id,
                      duration: a.duration.flatMap(Self.seconds) ?? 0, artwork: album.map { artwork($0) } ?? .none, isExplicit: a.explicit ?? false, entryID: link.meta?.itemId)
-        t.isrc = a.isrc; t.added = link.meta?.addedAt
+        t.isrc = a.isrc; t.quality = a.mediaTags.flatMap(Self.quality); t.added = link.meta?.addedAt
         t.isUnavailable = knowsAvailability && a.availability?.contains("STREAM") != true
         return t
     }
@@ -85,6 +85,9 @@ struct ResourceIndex: Sendable {
         guard link.type == "artists", let r = full(link), let name = r.attributes?.name else { return nil }
         var x = Artist(id: r.id, name: name, artwork: artwork(r, "profileArt")); x.added = link.meta?.addedAt
         return x
+    }
+    static func quality(_ tags: [String]) -> AudioQuality? {
+        tags.contains("HIRES_LOSSLESS") ? AudioQuality(codec: "FLAC", isLossless: true, bitDepth: 24) : tags.contains("LOSSLESS") ? AudioQuality(codec: "FLAC", isLossless: true, bitDepth: 16) : nil
     }
     /// "PT1H2M58S" to seconds.
     static func seconds(_ iso: String) -> TimeInterval? {

@@ -4,7 +4,7 @@ import WaveCore
 
 /// Everything a poster can show. Pictures are loaded beforehand, because a poster is drawn in one go.
 struct PosterContent {
-    var title: String, subtitle: String, detail = "", cover: CGImage? = nil, soft: CGImage? = nil, brightness = 0.5, link: URL
+    var title: String, subtitle: String, detail = "", cover: CGImage? = nil, soft: CGImage? = nil, brightness = 0.5, link: URL?
     var lines: [String] = [], songs: [(title: String, artist: String)] = [], songCount = 0
     /// When each lyric line lights up in a video, in seconds.
     var lineTimes: [Double] = []
@@ -189,7 +189,7 @@ struct PosterView: View {
         }
     }
     @ViewBuilder private var code: some View {
-        if let c = Self.code(content.link) { Image(decorative: c, scale: 1).resizable().interpolation(.none).frame(width: 46, height: 46).padding(4).background(.white, in: .rect(cornerRadius: 6)) }
+        if let link = content.link, let c = Self.code(link) { Image(decorative: c, scale: 1).resizable().interpolation(.none).frame(width: 46, height: 46).padding(4).background(.white, in: .rect(cornerRadius: 6)) }
     }
     @ViewBuilder private func square(_ side: CGFloat, radius: CGFloat = 12) -> some View {
         Group { if let c = content.cover { Image(decorative: c, scale: 1).resizable().interpolation(.high).scaledToFill() } else { Rectangle().fill(ink.opacity(0.12)).overlay(Image(systemName: "music.note").font(.system(size: side * 0.3))) } }

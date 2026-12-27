@@ -1,3 +1,5 @@
+import Accelerate
+import AVFoundation
 import Foundation
 
 /// How loud a song is from start to end. Only these numbers are ever kept, never sound.
@@ -31,6 +33,24 @@ public struct Waveform: Equatable, Sendable {
             let from = i * Self.count / n, heard = loud[from..<max(from + 1, (i + 1) * Self.count / n)].compactMap { $0 }
             return heard.isEmpty ? nil : pow(heard.reduce(0, +) / Double(heard.count) / top, 1.2)
         }
+    }
+}
+
+public extension Waveform {
+    /// Works out a file's whole waveform at once, without playing it.
+    @concurrent static func measure(_ url: URL) async -> Waveform? {
+        guard let f = try? AVAudioFile(forReading: url), f.length > 0, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 16384) else { return nil }
+        var sums = [Double](repeating: 0, count: count), counts = sums
+        while f.framePosition < f.length, !Task.isCancelled {
+            let at = f.framePosition
+            guard (try? f.read(into: b)) != nil, b.frameLength > 0, let d = b.floatChannelData else { break }
+            let part = min(count - 1, Int(Double(at) / Double(f.length) * Double(count)))
+            for c in 0..<Int(b.format.channelCount) { var mean: Float = 0; vDSP_measqv(d[c], 1, &mean, vDSP_Length(b.frameLength)); sums[part] += Double(mean) * Double(b.frameLength); counts[part] += Double(b.frameLength) }
+        }
+        guard !Task.isCancelled else { return nil }
+        var w = Waveform(), last = 0.0
+        for i in 0..<count { if counts[i] > 0 { last = sums[i] / counts[i] }; w.set(i, power: last) } // Very short songs have fewer pieces than parts.
+        return w
     }
 }
 

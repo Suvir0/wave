@@ -11,7 +11,8 @@ struct WaveApp: App {
         .defaultSize(width: 1240, height: 780).windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("New Playlist…") { model.prompt = .create([]) }.keyboardShortcut("n").disabled(model.account != .signedIn || model.isSample)
+                Button("New Playlist…") { model.prompt = .create([]) }.keyboardShortcut("n")
+                Button("Add Music Folders…") { model.chooseFolders() }.keyboardShortcut("o")
             }
             CommandGroup(after: .appInfo) {
                 if model.account == .signedIn, !model.isSample { Button("Refresh Library") { model.loadLibrary() }; Button("Disconnect Tidal Library") { model.disconnectLibrary() } }

@@ -5,12 +5,14 @@ struct Page: View {
     @Environment(AppModel.self) private var model
     var route: Route
     var body: some View {
-        ScrollView {
-            content.padding(.horizontal, 28).padding(.top, 8).padding(.bottom, model.prefs.playerHeight + 48).frame(maxWidth: 1500, alignment: .leading).frame(maxWidth: .infinity)
+        // The width comes from outside the scroll view. Where scroll bars take up room, a grid could need one at the narrower width
+        // and not at the wider one. It then went back and forth between the two until macOS stopped the app.
+        GeometryReader { g in ScrollView {
+            content.padding(.horizontal, 28).padding(.top, 8).padding(.bottom, model.prefs.playerHeight + 48).frame(maxWidth: 1500, alignment: .leading).frame(width: g.size.width)
                 .background(alignment: .top) { if model.prefs.glowAmount > 0.01, let cover { Glow(artwork: cover).opacity(min(1, model.prefs.glowAmount * 0.8)).frame(height: 460).mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
                     .mask(LinearGradient(colors: [.black, model.panel == nil ? .black : .clear], startPoint: .init(x: 0.6, y: 0), endPoint: .trailing)).padding(.top, -80) } }
         }
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top) }
     }
     /// The cover whose colors light the top of the page.
     var cover: Artwork? {
@@ -19,11 +21,13 @@ struct Page: View {
     @ViewBuilder var content: some View {
         switch route {
         case .home, .songs, .albums, .artists, .playlists: 
-            if model.account != .signedIn { ConnectLibrary() } else if !model.library.isEmpty { library }
+            if model.account != .signedIn, !model.hasOwnMusic { ConnectLibrary() } else if !model.all.isEmpty { library }
             else if model.isLoadingLibrary { Loading() }
             else { ContentUnavailableView("Your library is empty", systemImage: "music.note.house", description: Text("Search for music you love and it will show up here.")).frame(maxWidth: .infinity, minHeight: 440) }
         case .search: SearchPage()
         case .stats: StatsPage()
+        case .files: OwnMusicPage(isServer: false).id("files")
+        case .server: OwnMusicPage(isServer: true).id("server")
         case .collection(let c): CollectionPage(item: c)
         case .artist(let a): ArtistPage(artist: a)
         }
@@ -32,8 +36,8 @@ struct Page: View {
         switch route {
         case .home: HomePage()
         case .songs: SongsPage()
-        case .albums: CollectionsPage(title: "Albums", items: model.library.albums)
-        case .playlists: CollectionsPage(title: "Playlists", items: model.library.playlists)
+        case .albums: CollectionsPage(title: "Albums", items: model.all.albums)
+        case .playlists: CollectionsPage(title: "Playlists", items: model.all.playlists)
         case .artists: ArtistsPage()
         default: EmptyView()
         }
@@ -89,16 +93,22 @@ struct SongsPage: View {
     @Environment(AppModel.self) private var model
     @State private var filter = ""
     @State private var sort = Sort.added
-    var tracks: [Track] {
-        let all = filter.isEmpty ? model.library.tracks : model.library.tracks.filter { t in [t.title, t.artist, t.album].contains { $0.localizedCaseInsensitiveContains(filter) } }
+    @State private var sorted: [Track]?
+    private struct Wanted: Equatable { var filter: String, sort: Sort, library: String }
+    /// A server can hold tens of thousands of songs, so this happens away from the main thread.
+    @concurrent private static func sorted(_ tracks: [Track], _ filter: String, _ sort: Sort) async -> [Track] {
+        let all = filter.isEmpty ? tracks : tracks.filter { t in [t.title, t.artist, t.album].contains { $0.localizedCaseInsensitiveContains(filter) } }
         func by(_ k: (Track) -> String) -> [Track] { all.sorted { k($0).localizedStandardCompare(k($1)) == .orderedAscending } }
         return switch sort { case .added: all; case .title: by(\.title); case .artist: by(\.artist); case .album: by(\.album); case .length: all.sorted { $0.duration < $1.duration } }
     }
     var body: some View {
-        let shown = tracks
+        let all = model.all.tracks, asIs = filter.isEmpty && sort == .added, shown = asIs ? all : sorted
         VStack(alignment: .leading, spacing: 20) {
             LibraryHeader(title: "Songs", filter: $filter, sort: $sort)
-            if shown.isEmpty { ContentUnavailableView(filter.isEmpty ? "No liked songs yet" : "No matches", systemImage: "music.note").frame(maxWidth: .infinity, minHeight: 300) } else { PlayRow(tracks: shown); TrackList(tracks: shown) }
+            if let shown { if shown.isEmpty { ContentUnavailableView(filter.isEmpty ? "No liked songs yet" : "No matches", systemImage: "music.note").frame(maxWidth: .infinity, minHeight: 300) } else { PlayRow(tracks: shown); TrackList(tracks: shown) } } else { Loading() }
+        }.task(id: Wanted(filter: filter, sort: sort, library: model.merged?.key ?? "")) {
+            guard !asIs else { sorted = nil; return }
+            let made = await Self.sorted(all, filter, sort); if !Task.isCancelled { sorted = made }
         }
     }
 }
@@ -122,7 +132,7 @@ struct ArtistsPage: View {
     @State private var filter = ""
     @State private var sort = Sort.added
     var body: some View {
-        let all = filter.isEmpty ? model.library.artists : model.library.artists.filter { $0.name.localizedCaseInsensitiveContains(filter) }
+        let all = filter.isEmpty ? model.all.artists : model.all.artists.filter { $0.name.localizedCaseInsensitiveContains(filter) }
         VStack(alignment: .leading, spacing: 20) {
             LibraryHeader(title: "Artists", filter: $filter, sort: $sort)
             if all.isEmpty { ContentUnavailableView(filter.isEmpty ? "No followed artists yet" : "No matches", systemImage: "music.microphone").frame(maxWidth: .infinity, minHeight: 300) } else { ArtistGrid(artists: sort == .added ? all : all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) }
@@ -143,7 +153,7 @@ struct CollectionMenu: View {
         Button("Play") { model.play(item) }; Button("Shuffle") { model.play(item, shuffled: true) }
         Divider()
         Button(model.local.isPinned(.collection(item)) ? "Unpin" : "Pin") { model.local.togglePin(.collection(item)) }
-        if item.kind == .playlist, model.library.playlists.contains(where: { $0.id == item.id }) {
+        if item.kind == .playlist, model.all.playlists.contains(where: { $0.id == item.id }) {
             let now = model.local.folder(of: item.id)
             Menu("Folder") {
                 ForEach(model.local.folders) { f in Button { model.local.move(playlist: item.id, to: f.id) } label: { if f.id == now?.id { Label(f.name, systemImage: "checkmark") } else { Text(f.name) } } }
@@ -152,15 +162,15 @@ struct CollectionMenu: View {
             }
         }
         if item.isEditable || (model.isSample && item.kind == .playlist) { Button("Find Repeated Songs…") { model.cleaning = item } }
-        if !model.isSample {
+        if item.isEditable || (!model.isSample && item.home == .tidal) {
             Divider()
             if item.isEditable { Button("Rename…") { model.prompt = .rename(item) }; Button("Delete Playlist…") { model.prompt = .delete(item) } }
             else { Button(model.isSaved(item) ? "Remove from Library" : "Add to Library") { model.toggleSaved(item) } }
         }
         Divider()
         Menu("Share") {
-            Button("Make a Poster…") { Task { await model.sharePoster(of: item) } }; Divider()
-            Button("Copy Tidal Link") { model.copyLink(ShareLinks.tidal(item)) }
+            Button("Make a Poster…") { Task { await model.sharePoster(of: item) } }
+            if let link = ShareLinks.tidal(item) { Divider(); Button("Copy Tidal Link") { model.copyLink(link) } }
             if let any = ShareLinks.anywhere(item) { Button("Copy Link for Any Music App") { model.copyLink(any) } }
         }
     }
@@ -168,7 +178,7 @@ struct CollectionMenu: View {
 struct PageTitle: View {
     var text: String
     init(_ t: String) { text = t }
-    var body: some View { Text(text).font(.ui(size: 32, weight: .bold)).tracking(-0.7).accessibilityAddTraits(.isHeader) }
+    var body: some View { Text(text).font(.ui(size: 32, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6).tracking(-0.7).accessibilityAddTraits(.isHeader) }
 }
 
 struct HomePage: View {
@@ -181,11 +191,11 @@ struct HomePage: View {
             PageTitle(p.showsGreeting ? greeting : "Home").padding(.bottom, shown.first == .tiles ? -16 : 0)
             ForEach(shown, id: \.self) { s in
                 switch s {
-                case .tiles: GlassEffectContainer(spacing: 4) { LazyVGrid(columns: [.init(.adaptive(minimum: 210), spacing: 12)], spacing: 12) { ForEach(model.library.playlists.prefix(Int(p.tileCount))) { QuickTile(item: $0) } } }
+                case .tiles: GlassEffectContainer(spacing: 4) { LazyVGrid(columns: [.init(.adaptive(minimum: 210), spacing: 12)], spacing: 12) { ForEach(model.all.playlists.prefix(Int(p.tileCount))) { QuickTile(item: $0) } } }
                 case .pins: if !model.local.pins.isEmpty { pinned }
                 case .mixes: shelf("Made for you", Array(model.library.mixes.prefix(n)))
                 case .recent: shelf("Recently played", Array(model.recentAlbums.prefix(n)))
-                case .added: shelf("Recently added", Array(model.library.albums.prefix(n)))
+                case .added: shelf("Recently added", Array(model.all.albums.prefix(n)))
                 }
             }
         }
@@ -309,10 +319,10 @@ struct ArtistPage: View {
                     Text(shown.name).font(.ui(size: 44, weight: .bold)).tracking(-1.2)
                     HStack(spacing: 10) {
                         PlayRow(tracks: c.tracks).disabled(c.tracks.isEmpty)
-                        if !model.isSample { Button { model.openRadio(artist: artist) } label: { Label("Radio", systemImage: "dot.radiowaves.left.and.right") }.buttonStyle(GlassButtonStyle()) }
+                        if !model.isSample, artist.isTidals { Button { model.openRadio(artist: artist) } label: { Label("Radio", systemImage: "dot.radiowaves.left.and.right") }.buttonStyle(GlassButtonStyle()) }
                         let pin = LocalLibrary.Pin.artist(shown), isPinned = model.local.isPinned(pin)
                         Button { model.local.togglePin(pin) } label: { Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") }.buttonStyle(GlassButtonStyle())
-                        Button { model.copyLink(ShareLinks.tidal(shown)) } label: { Label("Copy Link", systemImage: "link") }.buttonStyle(GlassButtonStyle())
+                        if let link = ShareLinks.tidal(shown) { Button { model.copyLink(link) } label: { Label("Copy Link", systemImage: "link") }.buttonStyle(GlassButtonStyle()) }
                     }
                 }
             }
@@ -321,6 +331,10 @@ struct ArtistPage: View {
             let long = c.albums.filter { !$0.isShort }, short = c.albums.filter(\.isShort)
             if !long.isEmpty { SectionTitle("Albums"); CardGrid(items: long) }
             if !short.isEmpty { SectionTitle("Singles and EPs"); CardGrid(items: short) }
+            ForEach([("file-", "In my files", model.files), ("server-", "On my server", model.server)].filter { !artist.id.hasPrefix($0.0) }, id: \.0) { _, title, library in
+                let own = library.tracks(by: shown), records = library.albums(by: shown)
+                if !own.isEmpty { SectionTitle(title); TrackList(tracks: Array(own.prefix(5)), playAll: own); if !records.isEmpty { CardGrid(items: records) } }
+            }
         }.task(id: artist.id) { await model.load(artist) }
     }
 }
@@ -331,9 +345,9 @@ struct TrackMenu: View {
     var body: some View {
         let t = track
         Button("Play Next") { model.engine.enqueue([t], at: .next, startingAt: 0) }; Button("Add to Queue") { model.engine.enqueue([t], at: .last, startingAt: 0) }
-        if !model.isSample, model.account == .signedIn {
+        Group {
             Divider()
-            Button(model.isLiked(t) ? "Unlike" : "Like") { model.toggleLike(t) }
+            if !t.isTidals || model.canUseTidal { Button(model.isLiked(t) ? "Unlike" : "Like") { model.toggleLike(t) } }
             Menu("Add to Playlist") {
                 Button("New Playlist…") { model.prompt = .create([t]) }; Divider()
                 ForEach(model.editablePlaylists) { p in Button(p.title) { model.add([t], to: p) } }
@@ -346,20 +360,24 @@ struct TrackMenu: View {
                     }
                     Button("Remove from This Playlist") { model.remove(t, from: playlist) }
                 }
-            Button("Go to Song Radio") { model.openRadio(track: t) }
+            if model.canUseTidal, t.isTidals { Button("Go to Song Radio") { model.openRadio(track: t) } }
         }
         Menu("Share") {
             Button("Make a Poster…") { model.share = .song(t) }; Divider()
-            Button("Copy Tidal Link") { model.copyLink(ShareLinks.tidal(t)) }
-            Button("Copy Link for Any Music App") { model.copyLink(ShareLinks.anywhere(t)) }
+            if let link = ShareLinks.tidal(t) { Button("Copy Tidal Link") { model.copyLink(link) } }
+            if let any = ShareLinks.anywhere(t) { Button("Copy Link for Any Music App") { model.copyLink(any) } }
             Button("Copy Song and Artist") { Share.copy("\(t.title) by \(t.artist)") }
         }
         Divider()
+        if t.isFile { Button("Show in Finder") { model.showInFinder(t) } }
         if let a = model.album(of: t) { Button("Go to Album") { model.open(.collection(a)) } }
         if let a = model.artist(of: t) { Button("Go to Artist") { model.open(.artist(a)) } }
     }
 }
 struct SearchPage: View {
+    @State private var ours = (files: SearchResults(), server: SearchResults())
+    /// Large libraries take a moment, so this happens away from the main thread.
+    @concurrent private static func look(_ q: String, _ files: FileLibrary, _ server: FileLibrary) async -> (files: SearchResults, server: SearchResults) { (files.search(q), server.search(q)) }
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
     var body: some View {
@@ -367,8 +385,16 @@ struct SearchPage: View {
         let q = model.searchText.trimmingCharacters(in: .whitespaces)
         VStack(alignment: .leading, spacing: 26) {
             TextField("Songs, albums, artists", text: $model.searchText).textFieldStyle(.plain).font(.ui(size: 32, weight: .bold)).focused($focused).onAppear { focused = true }
-            if model.account != .signedIn { ConnectLibrary() }
-            else if q.isEmpty { if !model.library.albums.isEmpty { SectionTitle("Your albums"); CardGrid(items: Array(model.library.albums.prefix(24))) } }
+            let hits = q.isEmpty ? [] : [("In my files", ours.files), ("On my server", ours.server)].filter { !$0.1.isEmpty }
+            ForEach(hits, id: \.0) { title, own in
+                SectionTitle(title)
+                if !own.tracks.isEmpty { TrackList(tracks: Array(own.tracks.prefix(5)), playAll: own.tracks) }
+                if !own.artists.isEmpty { ArtistGrid(artists: Array(own.artists.prefix(6))) }
+                let cards = Array((own.albums + own.playlists).prefix(12)); if !cards.isEmpty { CardGrid(items: cards) }
+            }
+            if q.isEmpty, !model.all.albums.isEmpty { SectionTitle("Your albums"); CardGrid(items: Array(model.all.albums.prefix(24))) }
+            else if model.account != .signedIn { if hits.isEmpty { if !model.hasOwnSongs { ConnectLibrary() } else if !q.isEmpty { ContentUnavailableView.search(text: q).frame(maxWidth: .infinity) } } }
+            else if q.isEmpty { EmptyView() }
             else {
                 if !model.suggestions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) { ForEach(model.suggestions.prefix(8), id: \.self) { s in
@@ -377,13 +403,17 @@ struct SearchPage: View {
                 }
                 if let why = model.searchError { Failed(text: why) { Task { await model.search() } } }
                 else if let r = model.found {
-                    if r.isEmpty { ContentUnavailableView.search(text: q).frame(maxWidth: .infinity) }
-                    if !r.tracks.isEmpty { SectionTitle("Songs"); TrackList(tracks: Array(r.tracks.prefix(6)), playAll: r.tracks) }
+                    if r.isEmpty, hits.isEmpty { ContentUnavailableView.search(text: q).frame(maxWidth: .infinity) }
+                    if !r.tracks.isEmpty { SectionTitle(hits.isEmpty ? "Songs" : "Songs on Tidal"); TrackList(tracks: Array(r.tracks.prefix(6)), playAll: r.tracks) }
                     if !r.artists.isEmpty { SectionTitle("Artists"); ArtistGrid(artists: Array(r.artists.prefix(6))) }
                     if !r.albums.isEmpty { SectionTitle("Albums"); CardGrid(items: Array(r.albums.prefix(12))) }
                     if !r.playlists.isEmpty { SectionTitle("Playlists"); CardGrid(items: Array(r.playlists.prefix(12))) }
                 } else { Loading() }
             }
         }.task(id: model.searchText) { await model.search() }
+            .task(id: "\(model.searchText)\n\(model.files.tracks.count) \(model.server.tracks.count)") {
+                let q = model.searchText.trimmingCharacters(in: .whitespaces); guard !q.isEmpty else { ours = (.init(), .init()); return }
+                let found = await Self.look(q, model.files, model.server); if !Task.isCancelled { ours = found }
+            }
     }
 }

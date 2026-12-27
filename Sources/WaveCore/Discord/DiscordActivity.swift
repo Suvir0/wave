@@ -18,10 +18,10 @@ public struct DiscordActivity: Encodable, Equatable, Sendable {
     public init(_ t: Track, start: Date, duration: TimeInterval, prefs p: Preferences) {
         status_display_type = switch p.discordStatus { case .app: 0; case .artist: t.artist.isEmpty ? 2 : 1; case .song: 2 }
         details = Self.fit(t.title); state = t.artist.isEmpty ? nil : Self.fit(t.artist)
-        let link = p.discordLink ? ShareLinks.tidal(t).absoluteString : nil
+        let link = p.discordLink ? ShareLinks.tidal(t)?.absoluteString : nil
         details_url = link; buttons = link.map { [Button(label: "Open in Tidal", url: $0)] }
         if p.discordTime, duration > 0 { let ms = Int(start.timeIntervalSince1970 * 1000); timestamps = Times(start: ms, end: ms + Int(duration * 1000)) }
-        if p.discordCover, case .remote(let url) = t.artwork, url.absoluteString.count <= 256 {
+        if p.discordCover, case .remote(let url) = t.artwork, url.scheme == "https", url.absoluteString.count <= 256 {
             assets = Assets(large_image: url.absoluteString, large_text: p.discordAlbum && !t.album.isEmpty ? Self.fit(t.album) : nil, large_url: link)
         }
     }

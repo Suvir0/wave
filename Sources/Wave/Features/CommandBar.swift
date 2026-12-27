@@ -29,15 +29,15 @@ struct CommandBar: View {
         all.append(.init(id: "sleepend", icon: "moon", title: "Sleep after this song", detail: "") { model.setSleep(.songEnd) })
         all += model.local.queues.map { q in .init(id: "q\(q.id)", icon: "bookmark", title: "Resume \(q.name)", detail: "\(q.tracks.count) songs") { model.resume(q) } }
         func hit(_ s: String) -> Bool { s.localizedCaseInsensitiveContains(text) }
-        if model.account == .signedIn, !model.isSample, let now = model.player.current {
-            all.append(.init(id: "radio", icon: "dot.radiowaves.left.and.right", title: "Go to song radio", detail: now.title) { model.openRadio(track: now) })
+        if let now = model.player.current {
+            if model.canUseTidal, now.isTidals { all.append(.init(id: "radio", icon: "dot.radiowaves.left.and.right", title: "Go to song radio", detail: now.title) { model.openRadio(track: now) }) }
             all += model.editablePlaylists.map { p in .init(id: "add" + p.id, icon: "text.badge.plus", title: "Add to \(p.title)", detail: now.title) { model.add([now], to: p) } }
         }
         all = all.filter { hit($0.title) }
-        all += (model.library.playlists + model.library.albums + model.library.mixes).lazy.filter { hit($0.title) }.prefix(4).map { c in .init(id: "c" + c.id, icon: "square.stack", title: c.title, detail: c.subtitle) { model.open(.collection(c)) } }
-        all += model.library.artists.lazy.filter { hit($0.name) }.prefix(3).map { a in .init(id: "ar" + a.id, icon: "music.microphone", title: a.name, detail: "Artist") { model.open(.artist(a)) } }
-        all += model.library.tracks.lazy.filter { hit($0.title) || hit($0.artist) }.prefix(5).map { t in .init(id: "t" + t.id, icon: "music.note", title: t.title, detail: t.artist) { model.play([t]) } }
-        return Array(all.prefix(8)) + [.init(id: "search", icon: "magnifyingglass", title: "Search Tidal for “\(text)”", detail: "") { model.searchText = text; model.root = .search; model.path = []; model.isStageOpen = false }]
+        all += (model.all.playlists + model.all.albums + model.all.mixes).lazy.filter { hit($0.title) }.prefix(4).map { c in .init(id: "c" + c.id, icon: "square.stack", title: c.title, detail: c.subtitle) { model.open(.collection(c)) } }
+        all += model.all.artists.lazy.filter { hit($0.name) }.prefix(3).map { a in .init(id: "ar" + a.id, icon: "music.microphone", title: a.name, detail: "Artist") { model.open(.artist(a)) } }
+        all += model.all.tracks.lazy.filter { hit($0.title) || hit($0.artist) }.prefix(5).map { t in .init(id: "t" + t.id, icon: "music.note", title: t.title, detail: t.artist) { model.play([t]) } }
+        return Array(all.prefix(8)) + [.init(id: "search", icon: "magnifyingglass", title: model.account == .signedIn ? "Search Tidal for “\(text)”" : "Search for “\(text)”", detail: "") { model.searchText = text; model.root = .search; model.path = []; model.isStageOpen = false }]
     }
     var body: some View {
         let list = items

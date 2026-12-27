@@ -236,6 +236,7 @@ public final class TidalAppEngine: PlaybackEngine {
     }
     public func move(from source: Int, to destination: Int) { run("move", [source, destination]) }
     public func remove(_ item: QueueItem) { run("remove", item.id) }
+    public func keepOnlyCurrent() { run("trim") }
     public func setVolume(_ value: Double) {
         let v = (min(max(0, value), 1) * 100).rounded(); run("volume", Int(v))
         expect(.volume, for: 1) { $0.volume = v / 100 } until: { abs($0.volume - v / 100) < 0.006 }
