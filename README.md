@@ -189,6 +189,7 @@ Still stuck? [Open an issue](https://github.com/Suvir0/wave/issues) with your ma
 | ⌥⌘→ / ⌥⌘← | Skip ahead / back |
 | ⌘↑ / ⌘↓ | Volume up / down |
 | ⌘K | Command bar: search or do anything |
+| ⌘F or ⌃F | Find a song in the open playlist |
 | ⌘L / ⌘U | Lyrics / queue |
 | ⇧⌘F | Full window view |
 | ⇧⌘L | Floating lyrics |

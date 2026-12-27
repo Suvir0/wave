@@ -18,6 +18,7 @@ struct WaveApp: App {
                 if model.account == .signedIn, !model.isSample { Button("Refresh Library") { model.loadLibrary() }; Button("Disconnect Tidal Library") { model.disconnectLibrary() } }
                 else if !model.isSample { Button("Connect Tidal Library…") { model.connectLibrary() }.disabled(model.auth == nil) }
             }
+            CommandGroup(after: .textEditing) { Button("Find in Playlist") { model.findInPlaylist() }.keyboardShortcut("f").disabled(model.openPlaylist == nil) }
             CommandGroup(after: .toolbar) {
                 Button("Command Bar") { model.isCommandBarOpen.toggle() }.keyboardShortcut("k")
                 Button("Now Playing") { withAnimation(.smooth(duration: 0.4)) { model.isStageOpen.toggle() } }.keyboardShortcut("f", modifiers: [.command, .shift])

@@ -23,7 +23,9 @@ final class AppModel {
     let speakers = Speakers()
     let waveforms: Waveforms
     var status = EngineStatus.connecting
-    var root: Route = .home { didSet { if root != oldValue { path = [] } } }
+    var root: Route = .home { didSet { if root != oldValue { path = []; find = nil } } }
+    /// What's being looked for in a playlist. `turn` goes up each time the field should take the keyboard.
+    var find: (list: String, text: String, turn: Int)?
     var path: [Route] = []
     var panel: SidePanel?
     var isStageOpen = false
@@ -322,7 +324,26 @@ final class AppModel {
     func nudgeVolume(_ way: Double) { engine.setVolume(player.volume + way * prefs.volumeStep / 100) }
     func skip(_ way: Double) { engine.seek(to: player.position(at: .now) + way * prefs.skipSeconds) }
     /// The space bar plays and pauses, unless something is being typed or the keyboard is moving between buttons.
+    /// The playlist or mix on screen, if that's what is.
+    var openPlaylist: WaveCore.Collection? {
+        guard !isStageOpen, !isCommandBarOpen, share == nil, case .collection(let c) = path.last ?? root, c.kind != .album else { return nil }
+        return c
+    }
+    func findInPlaylist() {
+        guard let c = openPlaylist else { return }
+        find = find?.list == c.id ? (c.id, find!.text, find!.turn + 1) : (c.id, "", 0)
+    }
     private func watchKeys() {
+        // ⌘F is in the menu. Control-F is for hands used to other systems, except in text, where macOS moves the cursor with it.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            let took = MainActor.assumeIsolated { () -> Bool in
+                guard let self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .control, e.charactersIgnoringModifiers?.lowercased() == "f",
+                      let w = e.window, w.identifier?.rawValue.contains("main") == true, w.attachedSheet == nil, !(w.firstResponder is NSText), self.openPlaylist != nil else { return false }
+                DispatchQueue.main.async { self.findInPlaylist() } // Once the key is dealt with, or the sidebar can take the keyboard back.
+                return true
+            }
+            return took ? nil : e
+        }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let took = MainActor.assumeIsolated { () -> Bool in
                 guard let self, self.prefs.spacePlays, e.keyCode == 49, !e.isARepeat, e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, !NSApp.isFullKeyboardAccessEnabled,

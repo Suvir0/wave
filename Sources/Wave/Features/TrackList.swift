@@ -11,8 +11,10 @@ struct TrackList: View {
     var playlist: WaveCore.Collection?
     /// What plays when a shortened list is started.
     var playAll: [Track]?
+    /// Off while only some of a playlist is shown, since a place in between means nothing then.
+    var canMove = true
     var body: some View {
-        SongTable(model: model, content: .init(tracks: tracks, all: playAll ?? tracks, numbered: numbered, playlist: playlist,
+        SongTable(model: model, content: .init(tracks: tracks, all: playAll ?? tracks, numbered: numbered, playlist: playlist, canMove: canMove,
                                                current: model.player.current?.id, isPlaying: model.player.isPlaying, height: model.prefs.rowHeight, corners: model.prefs.cornerScale, style: .init(model.prefs), look: Look.current.version))
             .frame(maxWidth: .infinity).frame(height: CGFloat(tracks.count) * model.prefs.rowHeight)
     }
@@ -27,7 +29,7 @@ private struct SongTable: NSViewRepresentable {
 /// Keeps only the rows near the visible part and refills them as the page scrolls.
 final class SongListView: NSView {
     struct Content: Equatable {
-        var tracks: [Track] = [], all: [Track] = [], numbered = false, playlist: WaveCore.Collection?, current: String?, isPlaying = false, height: CGFloat = 52, corners = 1.0, style = Style(Preferences()), look = 0
+        var tracks: [Track] = [], all: [Track] = [], numbered = false, playlist: WaveCore.Collection?, canMove = true, current: String?, isPlaying = false, height: CGFloat = 52, corners = 1.0, style = Style(Preferences()), look = 0
     }
     /// What a row shows.
     struct Style: Equatable { var covers, artist, album, time, explicit, source, lines, stripes, double: Bool
@@ -141,7 +143,7 @@ final class SongListView: NSView {
         pressed = (i, p)
     }
     override func mouseDragged(with e: NSEvent) {
-        guard let pressed, content.playlist != nil, content.tracks.indices.contains(pressed.row), content.tracks[pressed.row].entryID != nil, let r = rows[pressed.row] else { return }
+        guard let pressed, content.playlist != nil, content.canMove, content.tracks.indices.contains(pressed.row), content.tracks[pressed.row].entryID != nil, let r = rows[pressed.row] else { return }
         let dy = convert(e.locationInWindow, from: nil).y - pressed.at.y
         if dragged == nil { guard abs(dy) > 6 else { return }; dragged = pressed.row; r.layer?.zPosition = 1; mark(r, pressed.row) }
         r.setFrameOrigin(.init(x: 0, y: CGFloat(pressed.row) * rowHeight + dy))
@@ -161,7 +163,11 @@ final class SongListView: NSView {
     }
     private func press(_ i: Int, onCover: Bool = false) {
         guard content.tracks.indices.contains(i) else { return }
-        if onCover, content.tracks[i].id == content.current { model.playPause() } else { model.pick(content.all, i) }
+        if onCover, content.tracks[i].id == content.current { model.playPause() } else {
+            // A list that was searched has its songs at other places than the whole one.
+            let t = content.tracks[i], place = content.all.indices.contains(i) && content.all[i] == t ? i : content.all.firstIndex(of: t)
+            if let place { model.pick(content.all, place) }
+        }
     }
     override func menu(for e: NSEvent) -> NSMenu? { row(at: convert(e.locationInWindow, from: nil)).flatMap { setHovered($0); return menu(row: $0) } }
     private func menu(row i: Int) -> NSMenu? { NSHostingMenu(rootView: TrackMenu(track: content.tracks[i], playlist: content.playlist).environment(model)) }

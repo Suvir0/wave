@@ -7,13 +7,18 @@ struct Page: View {
     var body: some View {
         // The width comes from outside the scroll view. Where scroll bars take up room, a grid could need one at the narrower width
         // and not at the wider one. It then went back and forth between the two until macOS stopped the app.
-        GeometryReader { g in ScrollView {
+        GeometryReader { g in ScrollViewReader { scroll in ScrollView {
             content.padding(.horizontal, 28).padding(.top, 8).padding(.bottom, model.prefs.playerHeight + 48).frame(maxWidth: 1500, alignment: .leading).frame(width: g.size.width)
                 .background(alignment: .top) { if model.prefs.glowAmount > 0.01, let cover { Glow(artwork: cover).opacity(min(1, model.prefs.glowAmount * 0.8)).frame(height: 460).mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
                     .mask(LinearGradient(colors: [.black, model.panel == nil ? .black : .clear], startPoint: .init(x: 0.6, y: 0), endPoint: .trailing)).padding(.top, -80) } }
         }
-        .scrollEdgeEffectStyle(.soft, for: .top) }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        // The first match would otherwise be out of sight in a list that's scrolled down.
+        .onChange(of: finding?.text) { if finding?.text.isEmpty == false { scroll.scrollTo(FindBar.results, anchor: .init(x: 0, y: 0.12)) } }
+        .overlay(alignment: .topTrailing) { if let finding { FindBar(turn: finding.turn).padding(.trailing, 28).padding(.top, 8) } }
+        } }
     }
+    private var finding: (list: String, text: String, turn: Int)? { if case .collection(let c) = route, let f = model.find, f.list == c.id { f } else { nil } }
     /// The cover whose colors light the top of the page.
     var cover: Artwork? {
         switch route { case .collection(let c): c.artwork; case .artist(let a): model.contents(of: a).artist?.artwork ?? a.artwork; default: nil }
@@ -290,11 +295,40 @@ struct CollectionPage: View {
                 }
             }
             if let why = c.error { Failed(text: why) { Task { await model.load(item, again: true) } } }
-            else if !c.tracks.isEmpty { TrackList(tracks: c.tracks, numbered: item.kind == .album, playlist: item.isEditable || (model.isSample && item.kind == .playlist) ? item : nil) }
+            else if !c.tracks.isEmpty {
+                let list = item.isEditable || (model.isSample && item.kind == .playlist) ? item : nil
+                if let words = model.find.flatMap({ $0.list == item.id ? $0.text.split(separator: " ") : nil }), !words.isEmpty {
+                    let hits = c.tracks.filter { t in let all = "\(t.title) \(t.artist) \(t.album)"; return words.allSatisfy { all.localizedStandardContains($0) } }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("\(hits.count.formatted()) of \(c.tracks.count.formatted()) songs").font(.ui(size: 12)).foregroundStyle(Color.inkSoft).id(FindBar.results)
+                        if hits.isEmpty { if !c.isLoading { ContentUnavailableView("No matches", systemImage: "magnifyingglass").frame(maxWidth: .infinity, minHeight: 300) } }
+                        else { TrackList(tracks: hits, playlist: list, playAll: c.tracks, canMove: false) }
+                    }
+                } else { TrackList(tracks: c.tracks, numbered: item.kind == .album, playlist: list) }
+            }
             if c.isLoading { Loading() }
             else if c.tracks.isEmpty, c.error == nil { ContentUnavailableView("No songs here yet", systemImage: "music.note.list", description: Text(item.isEditable ? "Right-click any song and choose Add to Playlist." : "")).frame(maxWidth: .infinity) }
         }.task(id: item.id) { await model.load(item) }
     }
+}
+/// Looks for songs in the playlist that's open.
+struct FindBar: View {
+    static let results = "found"
+    @Environment(AppModel.self) private var model
+    var turn: Int
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.inkSoft)
+            TextField("Find in playlist", text: Binding { model.find?.text ?? "" } set: { model.find?.text = $0 }).textFieldStyle(.plain).frame(width: 190).focused($focused).onKeyPress(.escape) { close(); return .handled }
+            Button { close() } label: { Image(systemName: "xmark").font(.ui(size: 10, weight: .bold)).foregroundStyle(Color.inkSoft) }.buttonStyle(.plain).help("Close").accessibilityLabel("Close find")
+        }.font(.ui(size: 13)).padding(.horizontal, 14).frame(height: 36).surface(.capsule, heavy: true)
+            .task(id: turn) {
+                // The field isn't always ready for the keyboard at the moment it appears.
+                for wait in [0, 50, 150] { try? await Task.sleep(for: .milliseconds(wait)); if Task.isCancelled { return }; if !focused { focused = true } }
+            }
+    }
+    private func close() { focused = false; model.find = nil }
 }
 struct PlayRow: View {
     @Environment(AppModel.self) private var model
