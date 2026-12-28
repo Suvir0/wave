@@ -274,7 +274,7 @@ import Foundation
         guard isMixed else { return tidal.seek(to: seconds) }
         let to = min(max(0, seconds), max(0, s.duration - 0.5))
         switch current {
-        case .file: s.position = to; s.positionDate = .now; publish(); files.seek(to: to)
+        case .file: s.position = to; s.positionDate = .distantFuture; publish(); files.seek(to: to) // Holds there until sound comes, which can take a moment from a server.
         case .tidal: tidal.seek(to: to)
         case nil: break
         }
