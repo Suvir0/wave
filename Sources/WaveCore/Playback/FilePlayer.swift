@@ -53,8 +53,8 @@ import Foundation
         } }
     }
     private func item(_ url: URL) -> AVPlayerItem {
-        // Exact timing keeps the clock right in files whose bit rate varies. Over the network it could mean fetching all of it first.
-        AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: url.isFileURL]))
+        // Without exact timing, moving to a place in a FLAC or MP3 is a guess from the file's size. The sound can end up half a minute from where the clock says.
+        AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
     }
     private func report() {
         guard let now, seeking == 0, now.status == .readyToPlay else { return }

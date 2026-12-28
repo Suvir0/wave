@@ -4,13 +4,13 @@ import Testing
 
 @MainActor private final class FakeFiles: SoundPlayer {
     var onChange: ((Bool, TimeInterval, TimeInterval) -> Void)?, onAdvance: (() -> Void)?, onEnd: (() -> Void)?, onFailure: (() -> Void)?
-    var volume = 1.0, loaded: URL?, next: URL?, isPlaying = false, at = 0.0
+    var volume = 1.0, loaded: URL?, next: URL?, isPlaying = false, at = 0.0, isSlow = false
     func tell() { onChange?(isPlaying, at, 100) }
     func load(_ url: URL, playing: Bool) { loaded = url; next = nil; at = 0; isPlaying = playing; tell() }
     func prepare(_ url: URL?) { next = url }
     func play() { isPlaying = true; tell() }
     func pause() { isPlaying = false; tell() }
-    func seek(to seconds: TimeInterval) { at = seconds; tell() }
+    func seek(to seconds: TimeInterval) { at = seconds; if !isSlow { tell() } }
     func stop() { loaded = nil; next = nil; isPlaying = false }
     func end() { at = 100; if let n = next { loaded = n; next = nil; at = 0; onAdvance?(); tell() } else { loaded = nil; isPlaying = false; onEnd?() } }
 }
@@ -83,6 +83,11 @@ import Testing
         e.pause(); #expect(!files.isPlaying && !seen.last.isPlaying); #expect(abs(seen.last.position(at: .now + 9) - 40) < 0.1)
         e.setVolume(0.3); #expect(files.volume == 0.3 && tidal.state.volume == 0.3); e.toggleLike(); #expect(seen.last.isLiked)
         e.play(); e.previous(); #expect(files.at == 0)
+    }
+    @Test func theClockWaitsForSoundAfterAJump() async {
+        let (e, seen) = await engine(); e.enqueue([t("file:a")], at: .now, startingAt: 0); files.isSlow = true
+        e.seek(to: 40); #expect(seen.last.position(at: .now + 9) == 40)
+        files.tell(); #expect(seen.last.position(at: .now + 9) > 48)
     }
     @Test func slowAnswersDontStartTheWrongSong() async throws {
         let (e, seen) = await engine(); let sure = e.choose
