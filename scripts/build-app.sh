@@ -21,4 +21,6 @@ else
   echo "Note: there's no Config.local.json, so this copy can't connect to a Tidal library. See Setup in README.md."
 fi
 codesign --force --sign - "$app"
+# macOS keeps showing the icon it remembers until the app's own date changes, and replacing files inside doesn't change it.
+touch "$app"
 echo "Built $app"
